@@ -22,15 +22,14 @@ class DietMetabolicGroupsTest {
         suite.getAsJsonArray("groups").forEach(group -> groups.add(group.getAsString()));
         assertEquals(NativeDietRoster.GROUPS, groups);
         assertTrue(suite.getAsJsonArray("effects").isEmpty());
-        String[] ordered = {"proteins", "carbs", "spice", "vegetables", "alcohol"};
+        String[] ordered = {"proteins", "fruits", "grains", "vegetables", "dairy"};
         for (int index = 0; index < ordered.length; index++) {
             var definition = json("/data/diet/diet/groups/" + ordered[index] + ".json");
             assertEquals(index, definition.get("order").getAsInt());
             assertEquals(0.0, definition.get("default_value").getAsDouble());
-            assertEquals(ordered[index].equals("carbs") || ordered[index].equals("alcohol") ? 0.0 : 1.0,
-                    definition.get("decay_multiplier").getAsDouble(), "Timed groups cannot have native decay");
+            assertEquals(1.0, definition.get("decay_multiplier").getAsDouble(), "All five groups decay normally");
         }
-        assertEquals("minecraft:blaze_powder", json("/data/diet/diet/groups/spice.json")
+        assertEquals("minecraft:milk_bucket", json("/data/diet/diet/groups/dairy.json")
                 .get("icon").getAsString());
     }
 
@@ -49,7 +48,8 @@ class DietMetabolicGroupsTest {
         sugars.forEach(item -> included.add(item.getAsString()));
         assertTrue(included.contains("#better_survival_physiology:sugar_medium"));
         assertTrue(included.contains("#better_survival_physiology:sugar_high"));
-        assertFalse(json("/data/diet/diet/groups/alcohol.json").get("beneficial").getAsBoolean());
+        for (String id : Set.of("spice", "alcohol", "carbs"))
+            assertFalse(NativeDietRoster.GROUPS.contains(id));
     }
 
     private com.google.gson.JsonObject json(String path) throws Exception {

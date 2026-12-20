@@ -25,16 +25,16 @@ class CulinaryNutritionApiTest {
         assertThrows(IllegalStateException.class, () -> providers.resolve(null, "food"));
     }
     @Test void resolvedProvenanceAndQualityAreNotRescaledOrMergedWithTags() {
-        var base = new HashMap<>(Map.of("carbs", .08)); // already canonical and divided by paid yield
-        var adjusted = new HashMap<>(Map.of("carbs", .104)); // Superb exactly once
+        var base = new HashMap<>(Map.of("grains", .08)); // already canonical and divided by paid yield
+        var adjusted = new HashMap<>(Map.of("grains", .104)); // Superb exactly once
         var serving = new CulinaryNutritionApi.Serving(new ServingVectors.CanonicalServing(base),
                 new ServingVectors.CanonicalServing(adjusted), .02, .03);
-        base.put("carbs", .9); adjusted.put("carbs", .9);
-        assertEquals(.08, serving.unscaled().gains().get("carbs"));
-        assertEquals(.104, serving.adjusted().gains().get("carbs"));
+        base.put("grains", .9); adjusted.put("grains", .9);
+        assertEquals(.08, serving.unscaled().gains().get("grains"));
+        assertEquals(.104, serving.adjusted().gains().get("grains"));
         assertEquals(.02, serving.sugar()); assertEquals(.03, serving.alcohol());
         assertThrows(UnsupportedOperationException.class, () -> serving.adjusted().gains().put("fats", 1D));
-        assertThrows(IllegalArgumentException.class, () -> new ServingVectors.CanonicalServing(Map.of("grains", .1)));
+        assertThrows(IllegalArgumentException.class, () -> new ServingVectors.CanonicalServing(Map.of("carbs", .1)));
         assertThrows(IllegalArgumentException.class, () -> new CulinaryNutritionApi.Serving(
                 new ServingVectors.CanonicalServing(Map.of()), new ServingVectors.CanonicalServing(Map.of()), Double.NaN, 0));
     }
@@ -53,10 +53,10 @@ class CulinaryNutritionApiTest {
         assertTrue(api.contains("complete(ServerPlayer player, ItemStack stack, double paidSpiceUnits)"));
     }
     @Test void paidPortionRejectsInvalidDoseBeforeTrackerMutation() {
-        var serving = new ServingVectors.CanonicalServing(Map.of("carbs", .12));
-        assertThrows(IllegalArgumentException.class, () -> new com.bettercontent.bettersurvivalphysiology.nutrition.CommittedDietIntake.Portion(serving, Double.NaN));
-        assertThrows(IllegalArgumentException.class, () -> new com.bettercontent.bettersurvivalphysiology.nutrition.CommittedDietIntake.Portion(serving, -1));
-        assertThrows(IllegalArgumentException.class, () -> new com.bettercontent.bettersurvivalphysiology.nutrition.CommittedDietIntake.Portion(serving, 10001));
+        var serving = new ServingVectors.CanonicalServing(Map.of("grains", .12));
+        assertThrows(IllegalArgumentException.class, () -> new com.bettercontent.bettersurvivalphysiology.nutrition.CommittedDietIntake.Portion(serving, Double.NaN, 0, 0));
+        assertThrows(IllegalArgumentException.class, () -> new com.bettercontent.bettersurvivalphysiology.nutrition.CommittedDietIntake.Portion(serving, -1, 0, 0));
+        assertThrows(IllegalArgumentException.class, () -> new com.bettercontent.bettersurvivalphysiology.nutrition.CommittedDietIntake.Portion(serving, 10001, 0, 0));
     }
     public static void main(String[] args) throws Exception {
         var tests = new CulinaryNutritionApiTest();

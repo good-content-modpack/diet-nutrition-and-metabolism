@@ -4,6 +4,7 @@ import com.bettercontent.bettersurvivalphysiology.config.SalienceConfig;
 
 public final class MetabolicMath {
     public static final int SUGAR_HALF_LIFE_TICKS = 4 * 60 * 20;
+    public static final int SPICE_CLEAR_TICKS = 4 * 60 * 20;
     public static final int ALCOHOL_CLEAR_TICKS = 20 * 60 * 20;
 
     private MetabolicMath() {}

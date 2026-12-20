@@ -15,9 +15,9 @@ final class NativeDietRosterTest {
     @Test
     void filterPrecedesBothNativeNamespacePassesAndDoesNotDiscardUnknownConfiguration() {
         JsonObject definition = new JsonObject();
-        var diet = new ResourceLocation("diet", "fruits");
+        var diet = new ResourceLocation("diet", "sugars");
         var alternate = new ResourceLocation("other_mod", "sugars");
-        var accepted = new ResourceLocation("diet", "carbs");
+        var accepted = new ResourceLocation("diet", "fruits");
         var unknown = new ResourceLocation("other_mod", "unexpected_nutrient");
         Map<ResourceLocation, JsonElement> loaded = Map.of(
                 diet, definition, alternate, definition, accepted, definition, unknown, definition);
@@ -25,10 +25,10 @@ final class NativeDietRosterTest {
         assertEquals(Set.of(accepted, unknown), filtered.keySet());
         assertEquals(4, loaded.size(), "resource listener input stays intact across reloads");
         assertThrows(IllegalStateException.class, () -> DietAwardGuard.validateRoster(
-                Set.of("proteins", "carbs", "spice", "vegetables", "alcohol", "unexpected_nutrient"),
+                Set.of("proteins", "fruits", "grains", "vegetables", "dairy", "unexpected_nutrient"),
                 NativeDietRoster.GROUPS));
         assertThrows(IllegalStateException.class, () -> DietAwardGuard.validateRoster(
-                NativeDietRoster.GROUPS, Set.of("proteins", "carbs", "spice", "vegetables")));
+                NativeDietRoster.GROUPS, Set.of("proteins", "fruits", "grains", "vegetables")));
         assertDoesNotThrow(() -> DietAwardGuard.validateRoster(NativeDietRoster.GROUPS, NativeDietRoster.GROUPS));
     }
 }

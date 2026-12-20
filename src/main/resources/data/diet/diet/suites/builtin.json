@@ -1,5 +1,5 @@
 {
   "replace": true,
-  "groups": ["proteins", "carbs", "spice", "vegetables", "alcohol"],
+  "groups": ["proteins", "fruits", "grains", "vegetables", "dairy"],
   "effects": []
 }

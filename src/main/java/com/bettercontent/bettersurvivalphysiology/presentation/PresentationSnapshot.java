@@ -17,26 +17,20 @@ public record PresentationSnapshot(int flags, int workSequence, int[] nutrientSe
         if (HeavyBlow.ready(nutrition.proteins(), prepared, state.heavyBlowCooldown,
                 player.level().getGameTime(), state.lastAttackTick,
                 player.getAttackStrengthScale(0.5f), state.blackout)) flags |= PresentationFlags.IMPACT_READY;
-        if (nutrition.spice() >= feast && state.enduranceReserveCooldown == 0) flags |= PresentationFlags.ENDURANCE_READY;
+        if (nutrition.grains() >= feast && state.enduranceReserveCooldown == 0) flags |= PresentationFlags.ENDURANCE_READY;
         if (state.enduranceReserveTicks > 0) flags |= PresentationFlags.ENDURANCE_ACTIVE;
-        if (nutrition.vegetables() >= feast && state.dairyCleanseCooldown == 0) flags |= PresentationFlags.RENEWAL_READY;
-        if (nutrition.carbs() > 0.01) flags |= PresentationFlags.TEMPO_ONE;
+        if (nutrition.dairy() >= feast && state.dairyCleanseCooldown == 0) flags |= PresentationFlags.RENEWAL_READY;
+        if (nutrition.sugar() > 0.01) flags |= PresentationFlags.TEMPO_ONE;
         if (state.blackout) flags |= PresentationFlags.CONTROL_BLACKOUT;
         if (nutrition.alcohol() > 0.30) flags |= PresentationFlags.CONTROL_IMPAIRED;
 
-        double[] values = {nutrition.proteins(), nutrition.carbs(), nutrition.spice(),
-                nutrition.vegetables(), nutrition.alcohol()};
+        double[] values = {nutrition.proteins(), nutrition.fruits(), nutrition.grains(),
+                nutrition.vegetables(), nutrition.dairy()};
         int[] estimates = new int[values.length];
         AspectIdentity[] aspects = AspectIdentity.values();
         for (int index = 0; index < values.length; index++) {
-            if (aspects[index] == AspectIdentity.MOTION) {
-                estimates[index] = NutritionEstimates.sugarSeconds(values[index]);
-            } else if (aspects[index] == AspectIdentity.CONTROL) {
-                estimates[index] = NutritionEstimates.alcoholSeconds(values[index], nutrition.carbs());
-            } else {
-                double floor = PresentationThresholds.activePerkFloor(aspects[index], values[index]);
-                estimates[index] = floor > 0 ? NutritionEstimates.nutrientSeconds(values[index], floor, nutrition.carbs()) : -1;
-            }
+            double floor = PresentationThresholds.activePerkFloor(aspects[index], values[index]);
+            estimates[index] = floor > 0 ? NutritionEstimates.nutrientSeconds(values[index], floor, nutrition.sugar()) : -1;
         }
         return new PresentationSnapshot(flags, 0, estimates, (float) ordinary, (float) prepared, (float) feast);
     }

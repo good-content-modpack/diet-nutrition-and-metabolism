@@ -43,7 +43,7 @@ public final class NutritionThreadBoundary {
     public static boolean isNutritionLow(NutritionSnapshot nutrition, double ordinaryThreshold) {
         for (NutritionSnapshot.Group group : NutritionSnapshot.Group.values()) {
             // Optional alcohol must never be a dietary completeness/recovery requirement.
-            if (group != NutritionSnapshot.Group.ALCOHOL && nutrition.actual(group) < ordinaryThreshold) return true;
+            if (nutrition.actual(group) < ordinaryThreshold) return true;
         }
         return false;
     }

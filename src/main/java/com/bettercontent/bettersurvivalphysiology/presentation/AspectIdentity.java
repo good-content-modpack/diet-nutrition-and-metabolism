@@ -7,10 +7,10 @@ import java.util.Locale;
 /** Five Diet food identities, each teaching its corresponding (secondary) shared aspect. */
 public enum AspectIdentity {
     POWER(0, "proteins", "Protein", "meat, eggs, legumes", SalienceAspect.POWER),
-    MOTION(1, "carbs", "Carbs", "grain, fruit, honey, dairy", SalienceAspect.MOTION),
-    ENDURANCE(2, "spice", "Spice", "spices, seasoned foods", SalienceAspect.ENDURANCE),
+    MOTION(1, "fruits", "Fruit", "apples, berries, other fruit", SalienceAspect.MOTION),
+    ENDURANCE(2, "grains", "Grains", "bread, rice, other grains", SalienceAspect.ENDURANCE),
     RENEWAL(3, "vegetables", "Vegetables", "vegetables, greens, roots", SalienceAspect.RENEWAL),
-    CONTROL(4, "alcohol", "Alcohol", "fermented drinks (optional)", SalienceAspect.CONTROL);
+    CONTROL(4, "dairy", "Dairy", "milk, cheese", SalienceAspect.CONTROL);
 
     // Binary/source compatibility for non-authoritative sound/feedback names. These are NOT
     // additional enum values, Diet groups, tracker values, or independent nutrition balances.

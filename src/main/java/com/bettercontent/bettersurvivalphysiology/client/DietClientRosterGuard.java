@@ -3,7 +3,6 @@ package com.bettercontent.bettersurvivalphysiology.client;
 import com.bettercontent.bettersurvivalphysiology.SystemicSalienceMod;
 import com.bettercontent.bettersurvivalphysiology.nutrition.DietAwardGuard;
 import com.bettercontent.bettersurvivalphysiology.nutrition.DietBridge;
-import com.bettercontent.bettersurvivalphysiology.nutrition.DietDairySplit;
 import com.bettercontent.bettersurvivalphysiology.nutrition.NativeDietRoster;
 import com.illusivesoulworks.diet.common.data.group.DietGroups;
 import com.illusivesoulworks.diet.common.data.suite.DietSuites;
@@ -43,12 +42,10 @@ public final class DietClientRosterGuard {
         var suite = DietSuites.getSuite(level, "builtin");
         var tracker = DietBridge.tracker(player);
         var nativeGroups = DietGroups.getGroups(level);
-        boolean dairyReady = DietDairySplit.clientReady();
         boolean trackerValuesReady = tracker.isPresent() && !tracker.get().getValues().isEmpty();
-        if (!dairyReady || suite.isEmpty() || nativeGroups.isEmpty() || !trackerValuesReady) {
+        if (suite.isEmpty() || nativeGroups.isEmpty() || !trackerValuesReady) {
             if (WINDOW.expired(INCOMPLETE, now, 200)) {
                 var missing = new StringJoiner(", ");
-                if (!dairyReady) missing.add("derived dairy classification");
                 if (suite.isEmpty()) missing.add("builtin suite");
                 if (nativeGroups.isEmpty()) missing.add("group registry");
                 if (tracker.isEmpty()) missing.add("player tracker");

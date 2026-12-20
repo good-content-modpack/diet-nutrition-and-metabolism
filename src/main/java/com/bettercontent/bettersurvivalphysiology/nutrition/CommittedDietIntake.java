@@ -6,8 +6,6 @@ import com.bettercontent.bettersurvivalphysiology.runtime.SalienceEvents;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Objects;
 
 /** The one committed-serving writer. Providers verify the actual paid portion and pass an
@@ -15,9 +13,11 @@ import java.util.Objects;
 public final class CommittedDietIntake {
     private CommittedDietIntake() {}
 
-    public record Portion(ServingVectors.CanonicalServing nutrients, double paidSpiceUnits) {
+    public record Portion(ServingVectors.CanonicalServing nutrients, double paidSpiceUnits, double sugar, double alcohol) {
         public Portion {
             Objects.requireNonNull(nutrients);
+            if (!Double.isFinite(sugar + alcohol) || sugar < 0 || alcohol < 0)
+                throw new IllegalArgumentException("Invalid serving effects");
             if (!Double.isFinite(paidSpiceUnits) || paidSpiceUnits < 0 || paidSpiceUnits > 10000)
                 throw new IllegalArgumentException("Invalid actual paid Spice dose");
         }
@@ -44,24 +44,20 @@ public final class CommittedDietIntake {
                 new IllegalStateException("Cannot commit paid nutrition: native Diet tracker unavailable"));
         var before = DietBridge.snapshot(player);
         var available = diet.getValues().keySet();
-        Map<String, Double> gains = new HashMap<>(portion.nutrients().gains());
-        if (portion.paidSpiceUnits() > 0) {
-            if (!SpiceBridge.available()) throw new IllegalStateException("Paid Spice provider unavailable");
-            gains.merge("spice", SpiceBridge.dietGain(portion.paidSpiceUnits()), Math::max);
-        }
+        var gains = portion.nutrients().gains();
+        if (portion.paidSpiceUnits() > 0 && !SpiceBridge.available())
+            throw new IllegalStateException("Paid Spice provider unavailable");
         if (!available.containsAll(gains.keySet()))
             throw new IllegalStateException("Diet suite has no paid nutrients " + gains.keySet());
         // All validation precedes the first tracker write; a malformed provider cannot
         // partially award the five-group ledger or publish an incomplete sync.
-        gains.forEach((group, gain) -> {
-            if (!Double.isFinite(gain) || gain < 0) throw new IllegalArgumentException("Invalid gain " + group);
-        });
+        var state = MetabolicStateStore.get(player);
+        state.consume(portion.sugar(), SpiceBridge.dietGain(portion.paidSpiceUnits()), portion.alcohol());
         gains.forEach((group, gain) -> diet.setValue(group, (float) Math.min(1, diet.getValue(group) + gain)));
         if (eatenItem != null)
             net.minecraft.core.registries.BuiltInRegistries.ITEM.getOptional(eatenItem).ifPresent(diet::addEaten);
         diet.sync();
-        var state = MetabolicStateStore.get(player);
-        float alcohol = DietBridge.snapshot(player).alcohol();
+        float alcohol = state.alcohol;
         if (com.bettercontent.bettersurvivalphysiology.api.BeverageProfiles.available()) {
             com.bettercontent.bettersurvivalphysiology.api.BeverageProfiles.updateBlackout(player, state, alcohol);
         } else if (alcohol >= 1.0f) {
@@ -70,7 +66,7 @@ public final class CommittedDietIntake {
             state.blackoutX = player.getX(); state.blackoutY = player.getY(); state.blackoutZ = player.getZ();
         }
         SalienceEvents.culinaryEffectsCompleted(player);
-        SalienceEvents.beverageFeedback(player, before, before.carbs(), before.alcohol(),
+        SalienceEvents.beverageFeedback(player, before, before.sugar(), before.alcohol(),
                 edible, completedMeal);
         MetabolicStateStore.save(player);
     }

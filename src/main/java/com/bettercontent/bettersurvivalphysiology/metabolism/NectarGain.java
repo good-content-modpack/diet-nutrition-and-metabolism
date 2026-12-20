@@ -7,7 +7,7 @@ import java.util.Set;
 public final class NectarGain {
     // Input is the native potential serving, never legacy source tags. Alcohol is
     // optional and must not cap a lasting food gain or become a second award.
-    private static final Set<String> LASTING = Set.of("proteins", "carbs", "vegetables", "spice");
+    private static final Set<String> LASTING = com.bettercontent.bettersurvivalphysiology.nutrition.NativeDietRoster.GROUPS;
 
     private NectarGain() {}
 

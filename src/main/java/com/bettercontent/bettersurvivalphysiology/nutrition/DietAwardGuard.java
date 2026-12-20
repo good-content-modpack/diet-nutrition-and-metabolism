@@ -1,8 +1,6 @@
 package com.bettercontent.bettersurvivalphysiology.nutrition;
 
 import com.bettercontent.bettersurvivalphysiology.SystemicSalienceMod;
-import com.bettercontent.bettersurvivalphysiology.network.DietDairySyncPacket;
-import com.bettercontent.bettersurvivalphysiology.network.SalienceNetwork;
 import com.illusivesoulworks.diet.api.type.IDietTracker;
 import com.illusivesoulworks.diet.common.data.group.DietGroups;
 import com.illusivesoulworks.diet.common.data.suite.DietSuites;
@@ -19,8 +17,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /** Invalid native registry/suite/tracker data is a configuration error, never an award to
- * silently discard. Do NOT call DietApi.get() from a preconsume guard: the optional Spice
- * integration decorates that lookup once and could claim a dose before real consumption. */
+ * silently discard. Registry validation does not require resolving a serving. */
 @Mod.EventBusSubscriber(modid = SystemicSalienceMod.MOD_ID)
 public final class DietAwardGuard {
     private DietAwardGuard() {}
@@ -28,7 +25,6 @@ public final class DietAwardGuard {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void started(ServerStartedEvent event) {
         validate(event.getServer());
-        DietDairySplit.refreshServer();
         event.getServer().getPlayerList().getPlayers().forEach(DietAwardGuard::validateTracker);
     }
 
@@ -36,19 +32,12 @@ public final class DietAwardGuard {
     public static void reloaded(OnDatapackSyncEvent event) {
         MinecraftServer server = event.getPlayerList().getServer();
         validate(server);
-        // LOWEST runs after pinned DietEvents.syncDatapack: the native generator has just
-        // rebuilt its trails; its group packet carried GENERATED group names, not trails.
-        DietDairySyncPacket classification = DietDairySyncPacket.fromNative();
-        if (event.getPlayer() != null) {
-            SalienceNetwork.syncDerivedDairy(event.getPlayer(), classification);
-            return;
-        }
+        if (event.getPlayer() != null) return;
         // Diet's tracker may have retained values from the previous suite across reload.
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             tracker(player).initSuite();
             validateTracker(player);
             tracker(player).sync();
-            SalienceNetwork.syncDerivedDairy(player, classification);
         }
     }
 
@@ -66,10 +55,9 @@ public final class DietAwardGuard {
         validateRoster(defined, active);
         for (var group : DietGroups.getGroups(level)) {
             double multiplier = group.getDecayMultiplier();
-            boolean timed = group.getName().equals("carbs") || group.getName().equals("alcohol");
-            if (!Double.isFinite(multiplier) || (timed ? multiplier != 0.0 : multiplier <= 0.0))
+            if (!Double.isFinite(multiplier) || multiplier <= 0.0)
                 throw new IllegalStateException("Diet config error: " + group.getName()
-                        + " decay_multiplier=" + multiplier + (timed ? " (requires zero; native clock owns decay)" : " (requires positive)"));
+                        + " decay_multiplier=" + multiplier + " (requires positive)");
         }
     }
 

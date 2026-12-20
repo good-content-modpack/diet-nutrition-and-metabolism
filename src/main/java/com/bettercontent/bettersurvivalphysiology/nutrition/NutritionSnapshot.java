@@ -1,21 +1,25 @@
 package com.bettercontent.bettersurvivalphysiology.nutrition;
 
-/** The five authoritative native Diet tracker values; no parallel sugar/alcohol balances. */
-public record NutritionSnapshot(float proteins, float carbs, float spice, float vegetables, float alcohol) {
+/** Only Group entries participate in Diet, meal comparisons and completeness. */
+public record NutritionSnapshot(float proteins, float fruits, float grains, float vegetables, float dairy,
+                                float sugar, float spice, float alcohol) {
+    public NutritionSnapshot(float proteins, float fruits, float grains, float vegetables, float dairy) {
+        this(proteins, fruits, grains, vegetables, dairy, 0, 0, 0);
+    }
     public static final NutritionSnapshot EMPTY = new NutritionSnapshot(0, 0, 0, 0, 0);
 
     public float actual(Group group) {
         return switch (group) {
             case PROTEINS -> proteins;
-            case CARBS -> carbs;
-            case SPICE -> spice;
+            case FRUITS -> fruits;
+            case GRAINS -> grains;
             case VEGETABLES -> vegetables;
-            case ALCOHOL -> alcohol;
+            case DAIRY -> dairy;
         };
     }
 
     public enum Group {
-        PROTEINS("proteins"), CARBS("carbs"), SPICE("spice"), VEGETABLES("vegetables"), ALCOHOL("alcohol");
+        PROTEINS("proteins"), FRUITS("fruits"), GRAINS("grains"), VEGETABLES("vegetables"), DAIRY("dairy");
         public final String id;
         Group(String id) { this.id = id; }
     }

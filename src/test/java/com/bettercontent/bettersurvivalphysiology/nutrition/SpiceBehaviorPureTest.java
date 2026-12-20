@@ -16,12 +16,13 @@ public final class SpiceBehaviorPureTest {
     public static void run() {
         assertions = 0;
         var n = new NutritionSnapshot(.1f, .2f, .5f, .4f, .0f);
-        near(n.actual(NutritionSnapshot.Group.SPICE), .5);
-        check(NutritionSnapshot.Group.SPICE.id.equals("spice"), "Own Spice persistence identity");
+        near(n.actual(NutritionSnapshot.Group.GRAINS), .5);
+        near(n.spice(), 0);
+        check(NutritionSnapshot.Group.GRAINS.id.equals("grains"), "Grains own Endurance");
         check(NutritionSnapshot.Group.VEGETABLES.id.equals("vegetables"), "Diet Vegetables is a distinct ordinary group from Spice");
-        near(NectarGain.capped(.5, Map.of("spice", .2)), .1);
+        near(NectarGain.capped(.5, Map.of("spice", .2)), .5);
         near(NectarGain.capped(.5, Map.of("vegetables", .01, "spice", .2)), .005);
-        near(NectarGain.capped(.5, Map.of("grains", .04, "spice", .2)), .1); // raw source labels cannot cap canonical lasting gains
+        near(NectarGain.capped(.5, Map.of("grains", .04, "spice", .2)), .02); // only real nutrition caps the dose
         near(NectarGain.capped(.5, Map.of("vegetables", .01)), .005);
         for (int i = 0; i <= 100; i++) {
             double level = i / 100.0;

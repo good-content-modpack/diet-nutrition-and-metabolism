@@ -11,8 +11,8 @@ import java.util.Set;
  * A JSON tombstone cannot remove a lower-priority bundled definition on reload. This also
  * covers non-diet namespaces whose paths would otherwise overwrite a canonical group. */
 public final class NativeDietRoster {
-    public static final Set<String> GROUPS = Set.of("proteins", "carbs", "spice", "vegetables", "alcohol");
-    public static final Set<String> RETIRED = Set.of("grains", "fruits", "sugars", "dairy");
+    public static final Set<String> GROUPS = Set.of("proteins", "fruits", "grains", "vegetables", "dairy");
+    public static final Set<String> RETIRED = Set.of("sugars");
 
     private NativeDietRoster() {}
 

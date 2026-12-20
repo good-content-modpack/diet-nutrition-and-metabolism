@@ -1,10 +1,7 @@
 {
   "groups.diet.proteins.name": "Protein",
-  "groups.diet.carbs.name": "Carbs",
   "groups.diet.grains.name": "Grains",
   "groups.diet.fruits.name": "Fruit",
   "groups.diet.vegetables.name": "Vegetables",
-  "groups.diet.spice.name": "Spice",
-  "groups.diet.dairy.name": "Dairy",
-  "groups.diet.alcohol.name": "Alcohol"
+  "groups.diet.dairy.name": "Dairy"
 }

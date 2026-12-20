@@ -66,14 +66,18 @@ public final class SpicePhysiologyGameTests {
             var n = DietBridge.snapshot(p);
             near(h, n.spice(), 0, "Old Earth payload never creates Spice");
             near(h, n.proteins(), .31, "Flesh survives native migration");
-            near(h, n.carbs(), 0, "Retired grain/fruit keys do not silently populate canonical Carbs");
+            near(h, n.grains(), .42, "Grains persist separately");
+            near(h, n.fruits(), .53, "Fruit persists separately");
+            near(h, n.dairy(), .75, "Dairy persists separately");
+            near(h, n.sugar(), 0, "Stored food cannot trigger a sugar rush");
             near(h, n.vegetables(), .95, "Existing native Vegetable value is retained");
             near(h, n.alcohol(), 0, "Old retired payload cannot synthesize optional Alcohol");
             h.assertTrue(diet.getValues().keySet().equals(com.bettercontent.bettersurvivalphysiology.nutrition.NativeDietRoster.GROUPS),
                     "Native Diet discards retired keys from effective tracker; no automatic migration");
-            diet.setValue("spice", .36f);
+            diet.setValue("grains", .36f);
             CompoundTag saved = new CompoundTag(); diet.save(saved); diet.load(saved);
-            near(h, DietBridge.snapshot(p).spice(), .36, "New Spice persists in its own key");
+            near(h, DietBridge.snapshot(p).grains(), .36, "Grains persist in their own key");
+            h.assertTrue(!saved.contains("spice"), "Spice is not a Diet group");
             f.succeed();
         });
     }
@@ -86,14 +90,12 @@ public final class SpicePhysiologyGameTests {
         withPlayer(h, 380, f -> {
             var p = f.player;
             var tracker = DietBridge.tracker(p).orElseThrow();
-            h.assertTrue(DietGroups.getGroup(p.level(), "carbs").orElseThrow().getDecayMultiplier() == 0
-                    && DietGroups.getGroup(p.level(), "alcohol").orElseThrow().getDecayMultiplier() == 0,
-                    "Loaded native Carbs and Alcohol multipliers must be zero");
-            for (String ordinary : List.of("proteins", "spice", "vegetables"))
+            for (String ordinary : List.of("proteins", "grains", "vegetables", "fruits", "dairy"))
                 h.assertTrue(DietGroups.getGroup(p.level(), ordinary).orElseThrow().getDecayMultiplier() > 0,
                         "Ordinary group retains native hunger decay: " + ordinary);
             tracker.setValue("proteins", .80f); // Positive ordinary witness: native decay must run.
-            tracker.setValue("carbs", .80f); tracker.setValue("alcohol", .60f);
+            var state = MetabolicStateStore.get(p);
+            state.consume(.8, .2, .6);
             p.getFoodData().setFoodLevel(20);
             tracker.tick(); // Real Diet tracker establishes prevFood=20.
             float beforeProtein = tracker.getValue("proteins");
@@ -101,13 +103,13 @@ public final class SpicePhysiologyGameTests {
             tracker.tick(); // Real Diet hunger decay, including its real packet sync.
             h.assertTrue(tracker.getValue("proteins") < beforeProtein,
                     "Actual native hunger decay decreased positive Protein witness");
-            near(h, tracker.getValue("carbs"), .80, "Native hunger decay cannot additionally debit Carbs");
-            near(h, tracker.getValue("alcohol"), .60, "Native hunger decay cannot additionally debit Alcohol");
-            DietBridge.tickTimed(p); // Single Physiology clock step writes into same native tracker.
-            near(h, tracker.getValue("carbs"), MetabolicMath.tickSugar(.80),
-                    "Exactly one native-backed Carb timed change after native hunger decay");
-            near(h, tracker.getValue("alcohol"), MetabolicMath.tickAlcohol(.60, .80),
-                    "Exactly one native-backed Alcohol timed change after native hunger decay");
+            near(h, state.sugar, .80, "Native hunger decay cannot additionally debit Sugar");
+            near(h, state.alcohol, .60, "Native hunger decay cannot additionally debit Alcohol");
+            near(h, state.spice, .20, "Native hunger decay cannot additionally debit Spice");
+            state.tickEffects();
+            near(h, state.sugar, MetabolicMath.tickSugar(.80), "One Sugar tick");
+            near(h, state.alcohol, MetabolicMath.tickAlcohol(.60, .80), "One Alcohol tick");
+            h.assertTrue(state.spice < .2, "Spice expires on its own clock");
             f.succeed();
         });
     }
@@ -117,19 +119,21 @@ public final class SpicePhysiologyGameTests {
         withPlayer(h, 380, f -> {
             var p = f.player;
             var diet = DietBridge.tracker(p).orElseThrow();
-            diet.setValue("alcohol", .9f); // Real native tracker setup, not a damage mock.
+            MetabolicStateStore.get(p).consume(0, 0, .9);
             finish(f, paid -> {
-                near(h, paid.spice(), .20, "Canonical native Diet awards precisely .20 for one chilli");
+                near(h, paid.spice(), .20, "One finished chilli gives precisely .20 heat");
                 paidCost(f, paid, 0, 4, "Booze does not reduce native serving cost");
                 h.assertTrue(paid.alcohol() > .8, "Actual paid boundary still has strong physiological alcohol load");
-                diet.setValue("spice", 1); // Original full-group setup; never rewrite it at completion.
+                MetabolicStateStore.get(p).consume(0, 1, 0);
+                diet.setValue("grains", 1);
                 p.getFoodData().setFoodLevel(20); p.getFoodData().setSaturation(20);
                 finish(f, full -> {
                     near(h, full.spice(), 1, "Full group remains capped at the actual paid boundary");
                     paidCost(f, full, paid.hits(), 4, "Full group and full food still pay serving HP");
                     // Native healing during the second use and clock drain remain enabled/observable.
-                    h.assertTrue(DietBridge.drainUpperBand(p, .8, .5), "Native upper-band drain acts on full Spice");
-                    h.assertTrue(DietBridge.snapshot(p).spice() < 1, "Spice participates in ordinary nutrient drain");
+                    var heat = DietBridge.snapshot(p).spice();
+                    h.assertTrue(DietBridge.drainUpperBand(p, .8, .5), "Native upper-band drain acts on Grains");
+                    near(h, DietBridge.snapshot(p).spice(), heat, "Spice ignores ordinary nutrient drain");
                     f.succeed();
                 });
             });
@@ -423,7 +427,9 @@ public final class SpicePhysiologyGameTests {
             for (int i = 0; i < portions.size(); i++) {
                 var portion = portions.get(i);
                 near(h, portion.fraction(), 1.0 / wholePortions, "Each real paid sip releases exactly one canonical fraction");
-                near(h, portion.spice() - portion.beforeSpice(), .8 / wholePortions, "Each paid sip awards its canonical fraction once");
+                near(h, portion.spice() - portion.beforeSpice(), .8 / wholePortions, "Each sip awards its heat fraction once");
+                if (i > 0) near(h, portions.get(i - 1).spice() - portion.beforeSpice(), 10.0 / (4 * 60 * 20),
+                        "Exactly ten heat ticks between natural sips, independent of native Diet decay");
                 h.assertTrue(portion.hits() == portion.beforeHits() + 1, "Each actual paid fraction has exactly one Spice hurt");
                 var hit = f.spy.hits.get(portion.beforeHits());
                 h.assertTrue(hit.attackerless() && hit.paying(), "Each paid-fraction hurt is scoped and attackerless");
@@ -435,8 +441,9 @@ public final class SpicePhysiologyGameTests {
             }
             near(h, portions.get(0).spice(), .8 / wholePortions, "First paid sip awards canonical fraction once");
             near(h, portions.get(0).health(), portions.get(0).beforeHP() - expectedCost, "First paid sip incurs its own resolved portion HP cost");
-            near(h, portions.get(portions.size() - 1).spice(), .8, "All paid portions sum to one canonical whole nutrition dose");
-            near(h, totalGain, .8, "Actual paid nutrition deltas conserve the whole dose");
+            double elapsedHeat = (wholePortions - 1) * 10.0 / (4 * 60 * 20);
+            near(h, portions.get(portions.size() - 1).spice(), .8 - elapsedHeat, "Remaining heat excludes elapsed time");
+            near(h, totalGain, .8, "Actual paid heat deltas conserve the whole dose");
             near(h, totalFraction, 1, "Actual provider fractions conserve one whole paid serving");
             near(h, totalCost, wholePortions * expectedCost, "Caps apply per completed portion, not a hidden whole-bottle HP budget");
             h.assertTrue(f.spy.finishes.isEmpty(), "Typed fractions never impersonate a native whole-item Finish");

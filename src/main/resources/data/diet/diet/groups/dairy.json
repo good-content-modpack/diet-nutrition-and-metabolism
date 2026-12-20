@@ -1,7 +1,7 @@
 {
   "icon": "minecraft:milk_bucket",
-  "color": "#6CCAF0",
-  "order": 6,
+  "color": "#8E5BB7",
+  "order": 4,
   "default_value": 0.0,
   "gain_multiplier": 1.0,
   "decay_multiplier": 1.0,

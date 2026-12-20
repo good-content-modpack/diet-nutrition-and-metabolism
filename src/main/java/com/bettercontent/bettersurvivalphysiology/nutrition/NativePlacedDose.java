@@ -14,7 +14,7 @@ public final class NativePlacedDose {
 
     /** Native gains are ALREADY one bite: cap the scaled sugar base against those
      * per-bite gains. Capping the whole base first and scaling that cap again would
-     * underpay when a small per-bite Carb result is the limiting group. */
+     * underpay when a small per-bite nutrient gain is the limiting group. */
     public static double sugarMirror(double wholeBase, double fraction,
                                      java.util.Map<String, Double> nativePerBiteGains) {
         return com.bettercontent.bettersurvivalphysiology.metabolism.NectarGain.capped(

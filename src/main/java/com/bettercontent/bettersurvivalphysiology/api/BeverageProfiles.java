@@ -14,12 +14,13 @@ public final class BeverageProfiles {
         boolean manages(ItemStack stack);
         boolean completedExternally(ItemStack stack);
         Map<String, Double> plantGains(ItemStack stack);
+        double plantSugar(ItemStack stack);
         /** Existing synchronized Physiology config keys are a compatibility source;
          * Water is the only runtime interpreter of its alcohol item profiles. */
         double alcoholPotency(String itemId);
-        double alcoholReduction(double alcohol, double carbs);
-        double alcoholImpairment(double alcohol, double carbs);
-        double tickAlcohol(double alcohol, double carbs);
+        double alcoholReduction(double alcohol, double sugar);
+        double alcoholImpairment(double alcohol, double sugar);
+        double tickAlcohol(double alcohol, double sugar);
         void updateBlackout(ServerPlayer player, MetabolicState state, float load);
         void clearBlackout(MetabolicState state, float load);
         void applyNativeAlcohol(ServerPlayer player, ItemStack consumed, MetabolicState state);
@@ -48,7 +49,8 @@ public final class BeverageProfiles {
         return Map.copyOf(current.plantGains(stack));
     }
     public static double plantSugar(ItemStack stack) {
-        return plantGains(stack).getOrDefault("carbs", 0.0);
+        var current = provider;
+        return current != null && current.manages(stack) ? current.plantSugar(stack) : 0;
     }
     public static double alcoholPotency(String itemId) {
         var current = provider;
@@ -63,14 +65,14 @@ public final class BeverageProfiles {
         if (current == null) throw new IllegalStateException("No Water alcohol authority");
         return current;
     }
-    public static double alcoholReduction(double alcohol, double carbs) {
-        return required().alcoholReduction(alcohol, carbs);
+    public static double alcoholReduction(double alcohol, double sugar) {
+        return required().alcoholReduction(alcohol, sugar);
     }
-    public static double alcoholImpairment(double alcohol, double carbs) {
-        return required().alcoholImpairment(alcohol, carbs);
+    public static double alcoholImpairment(double alcohol, double sugar) {
+        return required().alcoholImpairment(alcohol, sugar);
     }
-    public static double tickAlcohol(double alcohol, double carbs) {
-        return required().tickAlcohol(alcohol, carbs);
+    public static double tickAlcohol(double alcohol, double sugar) {
+        return required().tickAlcohol(alcohol, sugar);
     }
     public static void updateBlackout(ServerPlayer player, MetabolicState state, float load) {
         required().updateBlackout(player, state, load);

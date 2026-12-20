@@ -1,14 +1,6 @@
 package com.bettercontent.bettersurvivalphysiology.api;
 
-import com.bettercontent.bettersurvivalphysiology.compat.EpicFightCompat;
-import com.bettercontent.bettersurvivalphysiology.compat.ThirstCompat;
-import com.bettercontent.bettersurvivalphysiology.config.SalienceConfig;
-import com.bettercontent.bettersurvivalphysiology.metabolism.MetabolicMath;
-import com.bettercontent.bettersurvivalphysiology.metabolism.MetabolicState;
-import com.bettercontent.bettersurvivalphysiology.nutrition.NutritionSnapshot;
-import com.bettercontent.bettersurvivalphysiology.runtime.SalienceEvents;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -19,11 +11,11 @@ import java.util.function.Predicate;
 /** Optional provider-initiated Spice integration. Core owns the final Diet/attribute
  * combination, not dose discovery, health charge, or Spice policy configuration. */
 public final class SpiceEffects {
-    public record Terms(double mining, double movement, double resourceSavings,
+    public record Terms(double mining, double movement,
                         double miningCap, double movementCap, double hpPerUnit, double hpCap) {
-        public static final Terms EMPTY = new Terms(0, 0, 0, 0, 0, 0, 0);
+        public static final Terms EMPTY = new Terms(0, 0, 0, 0, 0, 0);
         public Terms {
-            for (double value : new double[]{mining, movement, resourceSavings,
+            for (double value : new double[]{mining, movement,
                     miningCap, movementCap, hpPerUnit, hpCap})
                 if (!Double.isFinite(value) || value < 0)
                     throw new IllegalArgumentException("Invalid Spice effect contribution");
@@ -33,9 +25,7 @@ public final class SpiceEffects {
         /** Preview-only item classification: NOT evidence that a health charge was paid. */
         double resolveUnits(Player player, ItemStack stack);
         double dietGain(double completedUnits);
-        Terms terms(double spiceLevel, double carbAmplification);
-        /** Called at the same post-transient core tick position as the old reserve rule. */
-        void activateEndurance(ServerPlayer player, MetabolicState state, NutritionSnapshot nutrition);
+        Terms terms(double spiceLevel, double sugarAmplification);
         boolean isConsumption(DamageSource source);
         void applyCompletedUnits(Player player, double completedUnits);
         void registerExternalCompletionOwner(ResourceLocation owner, Predicate<ItemStack> manages);
@@ -65,32 +55,9 @@ public final class SpiceEffects {
         var current = provider;
         return current == null ? 0 : current.dietGain(paidUnits);
     }
-    public static Terms terms(double spiceLevel, double carbAmplification) {
+    public static Terms terms(double spiceLevel, double sugarAmplification) {
         var current = provider;
-        return current == null ? Terms.EMPTY : Objects.requireNonNull(current.terms(spiceLevel, carbAmplification));
-    }
-    public static void activateEndurance(ServerPlayer player, MetabolicState state, NutritionSnapshot nutrition) {
-        var current = provider;
-        if (current != null) {
-            current.activateEndurance(player, state, nutrition);
-            return; // Spice is the sole transition owner while loaded.
-        }
-        // An already-saved Spice balance still worked after the optional mod was removed.
-        // Preserve that standalone behavior without loading any Spice implementation.
-        if (nutrition.spice() < SalienceConfig.FOURTH || state.enduranceReserveCooldown > 0) return;
-        if (activateStandaloneEndurance(state, nutrition, player.getFoodData().getFoodLevel(),
-                ThirstCompat.isLow(player), EpicFightCompat.isStaminaBelow(player, .10)))
-            SalienceEvents.deepReserveActivated(player);
-    }
-
-    /** Historic core transition, reached only without the optional Spice provider. */
-    static boolean activateStandaloneEndurance(MetabolicState state, NutritionSnapshot nutrition,
-                                               int foodLevel, boolean lowThirst, boolean lowStamina) {
-        if (nutrition.spice() < SalienceConfig.FOURTH || state.enduranceReserveCooldown > 0
-                || (foodLevel > 2 && !lowThirst && !lowStamina)) return false;
-        state.enduranceReserveTicks = (int) (10 * 20 * MetabolicMath.amplification(nutrition.carbs()));
-        state.enduranceReserveCooldown = 2 * 60 * 20;
-        return true;
+        return current == null ? Terms.EMPTY : Objects.requireNonNull(current.terms(spiceLevel, sugarAmplification));
     }
     public static boolean isConsumption(DamageSource source) {
         var current = provider;

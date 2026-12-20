@@ -17,17 +17,18 @@ final class NutritionThreadBoundaryTest {
     }
 
     @Test
-    void allFourNourishingGroupsAtThresholdQualifyWithZeroAlcohol() {
-        NutritionSnapshot boundary = new NutritionSnapshot(.50f, .50f, .50f, .50f, 0);
+    void allFiveNourishingGroupsAtThresholdQualifyWithZeroAlcohol() {
+        NutritionSnapshot boundary = new NutritionSnapshot(.50f, .50f, .50f, .50f, .50f);
+        assertFalse(NutritionThreadBoundary.isBalanced(new NutritionSnapshot(.5f,.5f,.5f,.5f,0,1,1,1), ORDINARY));
         assertFalse(NutritionThreadBoundary.isNutritionLow(boundary, ORDINARY));
         assertTrue(NutritionThreadBoundary.isBalanced(boundary, ORDINARY));
         assertTrue(NutritionThreadBoundary.isBalanced(new NutritionSnapshot(.50f, .50f, .50f, .50f, 1f), ORDINARY));
     }
 
     @Test
-    void recoveryCrossesFromLowToFourBalancedWithoutRequiringAlcohol() {
-        NutritionSnapshot low = new NutritionSnapshot(.75f, .75f, .75f, .49f, 0);
-        NutritionSnapshot balanced = new NutritionSnapshot(.75f, .75f, .75f, .50f, 0);
+    void recoveryCrossesFromLowToFiveBalancedWithoutRequiringAlcohol() {
+        NutritionSnapshot low = new NutritionSnapshot(.75f, .75f, .75f, .49f, .50f);
+        NutritionSnapshot balanced = new NutritionSnapshot(.75f, .75f, .75f, .50f, .50f);
         assertTrue(NutritionThreadBoundary.isQualifyingRecovery(low, balanced, ORDINARY));
         assertFalse(NutritionThreadBoundary.isQualifyingRecovery(balanced, balanced, ORDINARY));
         assertFalse(NutritionThreadBoundary.isQualifyingRecovery(low, low, ORDINARY));

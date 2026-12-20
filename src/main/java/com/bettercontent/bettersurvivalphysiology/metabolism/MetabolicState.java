@@ -7,6 +7,26 @@ public final class MetabolicState {
     private static final String NUTRITION_THREAD_TOKEN = "nutrition_thread_token";
     private static final String NUTRITION_WARNING_PUBLISHED = "nutrition_warning_published";
 
+    // Remaining strengths of paid, time-limited effects. Never written to Diet.
+    public float sugar, spice, alcohol;
+
+    public void consume(double sweetness, double heat, double potency) {
+        if (!Double.isFinite(sweetness + heat + potency) || sweetness < 0 || heat < 0 || potency < 0)
+            throw new IllegalArgumentException("Invalid serving dose");
+        sugar = (float) Math.min(1, sugar + sweetness);
+        spice = (float) Math.min(1, spice + heat);
+        alcohol = (float) Math.min(1, alcohol + potency);
+    }
+
+    public void tickEffects() {
+        if (alcohol > 0) alcohol = (float) MetabolicMath.tickAlcohol(alcohol, sugar);
+        if (sugar > 0) {
+            sugar = (float) MetabolicMath.tickSugar(sugar);
+            if (sugar < .0001f) sugar = 0; // the exponential tail otherwise never expires
+        }
+        if (spice > 0) spice = Math.max(0, spice - 1f / MetabolicMath.SPICE_CLEAR_TICKS);
+    }
+
     public boolean blackout;
     public String nutritionThreadToken = "";
     public boolean nutritionWarningPublished;
@@ -43,8 +63,8 @@ public final class MetabolicState {
         mealRecoveryCooldown = decrement(mealRecoveryCooldown);
     }
 
-    public int renewalExtraTicks(double vegetables, double carbs) {
-        renewalExpiryRemainder += NutritionEffects.harmfulExpiryBonus(vegetables, carbs);
+    public int renewalExtraTicks(double vegetables, double sugar) {
+        renewalExpiryRemainder += NutritionEffects.harmfulExpiryBonus(vegetables, sugar);
         int ticks = (int) renewalExpiryRemainder;
         renewalExpiryRemainder -= ticks;
         return ticks;
@@ -52,6 +72,9 @@ public final class MetabolicState {
 
     public CompoundTag save() {
         CompoundTag tag = new CompoundTag();
+        tag.putFloat("rush", sugar);
+        tag.putFloat("heat", spice);
+        tag.putFloat("intoxication", alcohol);
         tag.putBoolean(BLACKOUT, blackout);
         if (blackout) {
             tag.putDouble("blackout_x", blackoutX);
@@ -69,6 +92,7 @@ public final class MetabolicState {
 
     public static MetabolicState load(CompoundTag tag) {
         MetabolicState state = new MetabolicState();
+        state.consume(tag.getFloat("rush"), tag.getFloat("heat"), tag.getFloat("intoxication"));
         state.blackout = tag.getBoolean(BLACKOUT);
         state.blackoutX = tag.getDouble("blackout_x");
         state.blackoutY = tag.getDouble("blackout_y");

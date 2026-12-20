@@ -49,7 +49,7 @@ public final class CulinaryNutritionApi {
         if (serving.isEmpty()) return false;
         double units = com.bettercontent.bettersurvivalphysiology.compat.SpiceBridge.resolveUnits(player, stack);
         CommittedDietIntake.commit(player, stack,
-                new CommittedDietIntake.Portion(serving.get().adjusted(), units), true);
+                new CommittedDietIntake.Portion(serving.get().adjusted(), units, serving.get().sugar(), serving.get().alcohol()), true);
         return true;
     }
     /** Verified paid Spice units, captured by the provider AFTER actual completion. */
@@ -57,7 +57,7 @@ public final class CulinaryNutritionApi {
         var serving = resolve(player, stack);
         if (serving.isEmpty()) return false;
         CommittedDietIntake.commit(player, stack,
-                new CommittedDietIntake.Portion(serving.get().adjusted(), paidSpiceUnits), true);
+                new CommittedDietIntake.Portion(serving.get().adjusted(), paidSpiceUnits, serving.get().sugar(), serving.get().alcohol()), true);
         return true;
     }
     /** KC placed bites have no native ItemStack Finish; the Spice owner invokes this ONLY
@@ -85,8 +85,7 @@ public final class CulinaryNutritionApi {
         double sugar = com.bettercontent.bettersurvivalphysiology.nutrition.NativePlacedDose.sugarMirror(
                 com.bettercontent.bettersurvivalphysiology.metabolism.ConsumableProfiles.baseSugar(capturedPortion),
                 actualFraction, nativeGains.gains());
-        var canonical = nativeGains.resolveNativeMirrors(sugar, alcohol);
         CommittedDietIntake.commit(player, capturedPortion,
-                new CommittedDietIntake.Portion(canonical, paidSpiceUnits), true);
+                new CommittedDietIntake.Portion(nativeGains, paidSpiceUnits, sugar, alcohol), true);
     }
 }

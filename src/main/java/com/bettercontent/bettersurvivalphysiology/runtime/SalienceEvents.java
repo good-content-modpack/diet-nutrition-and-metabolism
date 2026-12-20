@@ -84,7 +84,7 @@ public final class SalienceEvents {
         if (event.phase != TickEvent.Phase.END || !(event.player instanceof ServerPlayer player)) return;
         MetabolicState state = MetabolicStateStore.get(player);
         state.tickTransient();
-        DietBridge.tickTimed(player);
+        state.tickEffects();
         NutritionSnapshot nutrition = DietBridge.snapshot(player);
         if (com.bettercontent.bettersurvivalphysiology.api.BeverageProfiles.available())
             com.bettercontent.bettersurvivalphysiology.api.BeverageProfiles.clearBlackout(state, nutrition.alcohol());
@@ -102,19 +102,22 @@ public final class SalienceEvents {
             player.setSprinting(false);
         }
         state.sprintTicks = player.isSprinting() ? state.sprintTicks + 1 : 0;
-        if (nutrition.carbs() >= SalienceConfig.FOURTH && state.orchardBurstCooldown == 0
+        if (nutrition.fruits() >= SalienceConfig.FOURTH && state.orchardBurstCooldown == 0
                 && state.wasOnGround && !player.onGround()
-                && state.sprintTicks >= 60 / MetabolicMath.amplification(nutrition.carbs())
+                && state.sprintTicks >= 60 / MetabolicMath.amplification(nutrition.sugar())
                 && player.getDeltaMovement().y > 0.1) {
-            double burst = 0.35 * nutrition.carbs() * MetabolicMath.amplification(nutrition.carbs());
+            double burst = 0.35 * nutrition.fruits() * MetabolicMath.amplification(nutrition.sugar());
             player.push(player.getLookAngle().x * burst, 0.0, player.getLookAngle().z * burst);
-            state.orchardBurstCooldown = (int) (12 * 20 / MetabolicMath.amplification(nutrition.carbs()));
-            activation(player, AspectIdentity.MOTION, "Carbs leap");
+            state.orchardBurstCooldown = (int) (12 * 20 / MetabolicMath.amplification(nutrition.sugar()));
+            activation(player, AspectIdentity.MOTION, "Fruit leap");
         }
         state.wasOnGround = player.onGround();
         applyIdentityModifiers(player, state, nutrition);
         applyRenewal(player, state, nutrition);
-        com.bettercontent.bettersurvivalphysiology.api.SpiceEffects.activateEndurance(player, state, nutrition);
+        if (nutrition.grains() >= SalienceConfig.FOURTH && state.enduranceReserveCooldown == 0
+                && NutritionEffects.activateReserve(state, nutrition.grains(), nutrition.sugar(), player.getFoodData().getFoodLevel(),
+                    com.bettercontent.bettersurvivalphysiology.compat.ThirstCompat.isLow(player), EpicFightCompat.isStaminaBelow(player, .10)))
+            deepReserveActivated(player);
 
         PendingMeal pending = PENDING_MEALS.get(player.getUUID());
         if (pending != null && player.level().getGameTime() >= pending.dueTick()) {
@@ -127,7 +130,7 @@ public final class SalienceEvents {
         boolean presentationChanged = updatePresentationFeedback(player, state, nutrition, presentation.flags());
 
         if (player.tickCount % 20 == 0) {
-            DietBridge.drainUpperBand(player, SalienceConfig.FOURTH, nutrition.carbs());
+            DietBridge.drainUpperBand(player, SalienceConfig.FOURTH, nutrition.sugar());
             NutritionSnapshot authoritativeNutrition = DietBridge.snapshot(player);
             updateNutritionFalls(player, state, authoritativeNutrition);
             if (DietBridge.tracker(player).isPresent()) {
@@ -150,10 +153,10 @@ public final class SalienceEvents {
         if (state.blackout) { event.setNewSpeed(0.0f); return; }
         NutritionSnapshot nutrition = DietBridge.snapshot(player);
         boolean correctTool = player.hasCorrectToolForDrops(event.getState());
-        double bonus = correctTool ? NutritionEffects.miningSpeed(nutrition.proteins(), nutrition.carbs()) : 0.0;
+        double bonus = correctTool ? NutritionEffects.miningSpeed(nutrition.proteins(), nutrition.sugar()) : 0.0;
         event.setNewSpeed((float) (event.getNewSpeed() * Math.max(0.05,
-                1.0 - 0.90 * MetabolicMath.alcoholImpairment(nutrition.alcohol(), nutrition.carbs()))));
-        if (correctTool) bonus += SpiceBridge.miningBonus(nutrition.spice(), MetabolicMath.amplification(nutrition.carbs()));
+                1.0 - 0.90 * MetabolicMath.alcoholImpairment(nutrition.alcohol(), nutrition.sugar()))));
+        if (correctTool) bonus += SpiceBridge.miningBonus(nutrition.spice(), MetabolicMath.amplification(nutrition.sugar()));
         event.setNewSpeed((float) (event.getNewSpeed() * (1.0 + bonus)));
     }
 
@@ -180,7 +183,7 @@ public final class SalienceEvents {
             if (state.blackout) { event.setCanceled(true); return; }
             NutritionSnapshot before = DietBridge.snapshot(player);
             CONSUMPTION_STARTS.put(player.getUUID(), new ConsumptionStart(
-                    before, before.carbs(), before.alcohol(), stack.isEdible()));
+                    before, before.sugar(), before.alcohol(), stack.isEdible()));
             if (isFruitFood(stack)) FRUIT_EFFECT_STARTS.put(player.getUUID(), snapshotEffects(player));
         }
     }
@@ -200,20 +203,24 @@ public final class SalienceEvents {
         if (com.bettercontent.bettersurvivalphysiology.api.CulinaryNutritionApi.resolve(player, stack).isPresent()) {
             return; // Root culinary completion dispatcher is the sole committed-serving owner.
         }
-        MetabolicState state = MetabolicStateStore.get(player);
-        if (isFruitFood(stack)) {
-            Map<MobEffect, EffectStamp> baseline = FRUIT_EFFECT_STARTS.remove(player.getUUID());
-            if (baseline != null) PENDING_FRUIT_EFFECTS.put(player.getUUID(),
-                    new PendingFruitEffects(baseline, player.level().getGameTime() + 1));
+        if (player.isCreative() || player.isSpectator() || ItemStack.matches(stack, event.getResultStack())
+                || com.bettercontent.bettersurvivalphysiology.api.BeverageProfiles.completedExternally(stack)) {
+            CONSUMPTION_STARTS.remove(player.getUUID());
+            FRUIT_EFFECT_STARTS.remove(player.getUUID());
+            return;
         }
-        // Native unmanaged food awards its canonical Carbs once. Paid Alcohol potency is
-        // excluded from native food results and committed only on this finished use.
+        MetabolicState state = MetabolicStateStore.get(player);
+        if (isFruitFood(stack)) culinaryEffectsCompleted(player);
+        double units = SpiceBridge.resolveUnits(player, stack);
+        // The vanilla cake adapter emits one Finish per slice. Spice already portions its own dose.
+        double fraction = stack.is(net.minecraft.world.item.Items.CAKE) ? 1.0 / 7 : 1;
+        state.consume(ConsumableProfiles.servingSugar(player, stack) * fraction, SpiceBridge.dietGain(units), 0);
         if (com.bettercontent.bettersurvivalphysiology.api.BeverageProfiles.available()) {
             com.bettercontent.bettersurvivalphysiology.api.BeverageProfiles.applyNativeAlcohol(player, stack, state);
         } else {
             // Preserve standalone core's previous native alcohol handling when Water is absent.
             double alcohol = ConsumableProfiles.alcohol(stack);
-            DietBridge.awardAlcohol(player, alcohol);
+            state.consume(0, 0, alcohol);
             if (DietBridge.snapshot(player).alcohol() >= 1.0f) {
                 state.blackout = true;
                 state.blackoutX = player.getX(); state.blackoutY = player.getY(); state.blackoutZ = player.getZ();
@@ -230,10 +237,10 @@ public final class SalienceEvents {
     @SubscribeEvent
     public static void onFall(LivingFallEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
-        double carbs = DietBridge.snapshot(player).carbs();
-        if (carbs >= SalienceConfig.FIRST) event.setDamageMultiplier((float)
-                (event.getDamageMultiplier() * Math.max(.3, 1.0 - .35 * carbs
-                        * MetabolicMath.amplification(carbs))));
+        var food = DietBridge.snapshot(player);
+        if (food.fruits() >= SalienceConfig.FIRST) event.setDamageMultiplier((float)
+                (event.getDamageMultiplier() * Math.max(.3, 1.0 - .35 * food.fruits()
+                        * MetabolicMath.amplification(food.sugar()))));
     }
 
     @SubscribeEvent
@@ -258,7 +265,7 @@ public final class SalienceEvents {
         boolean heavy = HeavyBlow.ready(proteins, SalienceConfig.SECOND, state.heavyBlowCooldown,
                 now, state.lastAttackTick, player.getAttackStrengthScale(0.5f), state.blackout);
         if (heavy) {
-            state.heavyBlowCooldown = (int) (12 * 20 / MetabolicMath.amplification(DietBridge.snapshot(player).carbs()));
+            state.heavyBlowCooldown = (int) (12 * 20 / MetabolicMath.amplification(DietBridge.snapshot(player).sugar()));
             state.heavyBlowTarget = target.getUUID();
             state.heavyBlowAttackTick = now;
             cueAt(player, AspectIdentity.IMPACT, "Heavy Blow", target.getX(),
@@ -278,9 +285,9 @@ public final class SalienceEvents {
         boolean heavy = proteins >= SalienceConfig.SECOND && event.getEntity().getUUID().equals(state.heavyBlowTarget)
                 && player.level().getGameTime() == state.heavyBlowAttackTick;
         float base = event.getAmount();
-        double carbs = DietBridge.snapshot(player).carbs();
-        double amp = MetabolicMath.amplification(carbs);
-        float boosted = (float) (base * (1.0 + NutritionEffects.meleeDamage(proteins, carbs))
+        double sugar = DietBridge.snapshot(player).sugar();
+        double amp = MetabolicMath.amplification(sugar);
+        float boosted = (float) (base * (1.0 + NutritionEffects.meleeDamage(proteins, sugar))
                 * (heavy ? 1.0 + .5 * amp : 1.0));
         event.setAmount(boosted);
         if (heavy) metabolicDiscovery(player, com.bettercontent.bettersurvivalphysiology.api.event.MetabolicDiscoveryEvent.Kind.HEAVY_BLOW, event.getEntity().getName().getString());
@@ -306,7 +313,7 @@ public final class SalienceEvents {
         if (SpiceBridge.isConsumption(event.getSource())) return;
         MetabolicState state = MetabolicStateStore.get(player);
         NutritionSnapshot nutrition = DietBridge.snapshot(player);
-        event.setAmount((float) (event.getAmount() * (1.0 - MetabolicMath.alcoholReduction(nutrition.alcohol(), nutrition.carbs()))));
+        event.setAmount((float) (event.getAmount() * (1.0 - MetabolicMath.alcoholReduction(nutrition.alcohol(), nutrition.sugar()))));
     }
 
     @SubscribeEvent
@@ -348,9 +355,8 @@ public final class SalienceEvents {
     }
 
     private static void applyIdentityModifiers(ServerPlayer player, MetabolicState state, NutritionSnapshot nutrition) {
-        double carbs = nutrition.carbs();
-        double amplification = MetabolicMath.amplification(carbs);
-        double movement = NutritionEffects.movementSpeed(carbs, carbs);
+        double amplification = MetabolicMath.amplification(nutrition.sugar());
+        double movement = NutritionEffects.movementSpeed(nutrition.fruits(), nutrition.sugar());
         updateAttribute(player, "minecraft:generic.movement_speed", FRUIT_MOVE, movement, AttributeModifier.Operation.MULTIPLY_TOTAL, "salience_fruit_stride");
         updateAttribute(player, "forge:swim_speed", FRUIT_SWIM, movement, AttributeModifier.Operation.MULTIPLY_TOTAL, "salience_fruit_swim");
 
@@ -360,8 +366,7 @@ public final class SalienceEvents {
                 AttributeModifier.Operation.MULTIPLY_TOTAL, "salience_spice_move");
         updateAttribute(player, "forge:swim_speed", SPICE_SWIM, spiceMovement,
                 AttributeModifier.Operation.MULTIPLY_TOTAL, "salience_spice_swim");
-        // Vegetables own the existing resource-savings benefit, not a temperature modifier.
-        double impairment = MetabolicMath.alcoholImpairment(nutrition.alcohol(), carbs);
+        double impairment = MetabolicMath.alcoholImpairment(nutrition.alcohol(), nutrition.sugar());
         updateAttribute(player, "minecraft:generic.movement_speed", ALCOHOL_MOVE,
                 -.75 * impairment, AttributeModifier.Operation.MULTIPLY_TOTAL, "salience_alcohol_move");
         updateAttribute(player, "minecraft:generic.attack_speed", ALCOHOL_ATTACK_TIMING,
@@ -373,19 +378,19 @@ public final class SalienceEvents {
 
     private static void applyRenewal(ServerPlayer player, MetabolicState state, NutritionSnapshot nutrition) {
         double vegetables = nutrition.vegetables();
-        if (vegetables >= SalienceConfig.FOURTH && state.dairyCleanseCooldown == 0) {
+        if (nutrition.dairy() >= SalienceConfig.FOURTH && state.dairyCleanseCooldown == 0) {
             for (MobEffectInstance effect : new ArrayList<>(player.getActiveEffects())) {
                 if (effect.getEffect().getCategory() == MobEffectCategory.HARMFUL && !effect.isInfiniteDuration()) {
                     if (player.removeEffect(effect.getEffect()))
                         metabolicDiscovery(player, com.bettercontent.bettersurvivalphysiology.api.event.MetabolicDiscoveryEvent.Kind.CLEANSE, effect.getEffect().getDisplayName().getString());
-                    state.dairyCleanseCooldown = (int) (20 * 20 / MetabolicMath.amplification(nutrition.carbs()));
-                    activation(player, AspectIdentity.RENEWAL, "Cleansed " + effect.getEffect().getDisplayName().getString());
+                    state.dairyCleanseCooldown = (int) (20 * 20 / MetabolicMath.amplification(nutrition.sugar()));
+                    activation(player, AspectIdentity.CONTROL, "Cleansed " + effect.getEffect().getDisplayName().getString());
                     break;
                 }
             }
         }
         // Fractional carry makes even 1% Vegetables work without rounding up a full tick.
-        int extraTicks = state.renewalExtraTicks(vegetables, nutrition.carbs());
+        int extraTicks = state.renewalExtraTicks(vegetables, nutrition.sugar());
         if (extraTicks == 0) return;
         for (MobEffectInstance effect : player.getActiveEffects()) {
             if (effect.getEffect().getCategory() != MobEffectCategory.HARMFUL || effect.isInfiniteDuration()) continue;
@@ -411,8 +416,8 @@ public final class SalienceEvents {
     private static void finishMealFeedback(ServerPlayer player, MetabolicState state, ConsumptionStart start) {
         NutritionSnapshot current = DietBridge.snapshot(player);
         if (start.edible() && current.vegetables() >= SalienceConfig.SECOND && state.mealRecoveryCooldown == 0) {
-            player.heal((float) (2.0 * MetabolicMath.amplification(current.carbs())));
-            state.mealRecoveryCooldown = (int) (30 * 20 / MetabolicMath.amplification(current.carbs()));
+            player.heal((float) (2.0 * MetabolicMath.amplification(current.sugar())));
+            state.mealRecoveryCooldown = (int) (30 * 20 / MetabolicMath.amplification(current.sugar()));
             activation(player, AspectIdentity.RENEWAL, "Meal recovery");
         }
         if (start.edible() && DietBridge.tracker(player).isPresent()) {
@@ -436,9 +441,9 @@ public final class SalienceEvents {
             }
         }
         if (audibleAspect != null) playAspectSound(player, audibleAspect, .36f);
-        boolean sugarChanged = current.carbs() > start.sugar() + .001;
+        boolean sugarChanged = current.sugar() > start.sugar() + .001;
         boolean alcoholChanged = current.alcohol() > start.alcohol() + .001;
-        if (changedMask == 0 && !sugarChanged && !alcoholChanged) return;
+        if (changedMask == 0 && !sugarChanged && !alcoholChanged && current.spice() <= start.nutrition().spice()) return;
         SalienceNetwork.sync(player, current, state);
     }
 
@@ -468,7 +473,7 @@ public final class SalienceEvents {
             byte previous = state.lastNutritionTiers[index];
             state.lastNutritionTiers[index] = current;
             if (previous >= NutritionTier.FIRST.ordinal() && current == NutritionTier.BUILDING.ordinal()
-                    && nutrition.carbs() >= .15) {
+                    && nutrition.sugar() >= .15) {
                 metabolicDiscovery(player, com.bettercontent.bettersurvivalphysiology.api.event.MetabolicDiscoveryEvent.Kind.SUGAR_CRASH,
                         "Sugar drained " + NUTRIENT_ASPECTS[index].displayName + " below 20%");
                 action(player, AspectIdentity.TEMPO, "Nutrition drained");
@@ -485,7 +490,7 @@ public final class SalienceEvents {
         playAspectSound(player, audible, .20f);
     }
 
-    /** Spice owns the reserve transition; core retains the unchanged sound/discovery channel. */
+    /** Grain reserve feedback. */
     public static void deepReserveActivated(ServerPlayer player) {
         activation(player, AspectIdentity.ENDURANCE, "Deep Reserve");
         metabolicDiscovery(player, com.bettercontent.bettersurvivalphysiology.api.event.MetabolicDiscoveryEvent.Kind.DEEP_RESERVE,

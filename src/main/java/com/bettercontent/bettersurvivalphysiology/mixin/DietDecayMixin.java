@@ -16,9 +16,9 @@ public abstract class DietDecayMixin {
     @Shadow @Final private Player player;
 
     @ModifyVariable(method = "decay", at = @At("STORE"), index = 6, require = 1)
-    private float betterContent$carbsDrain(float nativeDecay) {
+    private float betterContent$sugarDrain(float nativeDecay) {
         if (!(player instanceof ServerPlayer server)) return nativeDecay;
-        return (float) (nativeDecay * MetabolicMath.sugarDrain(DietBridge.snapshot(server).carbs()));
+        return (float) (nativeDecay * MetabolicMath.sugarDrain(DietBridge.snapshot(server).sugar()));
     }
 
 }
