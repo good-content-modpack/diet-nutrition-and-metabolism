@@ -1,4 +1,4 @@
-# Survival Physiology — playtest qualification inventory (source, not a release receipt)
+# Nutrition & Metabolism — playtest qualification inventory (source, not a release receipt)
 
 **Status:** authoring inventory only. No tests, builds, native fixtures, pack runtime tiers, or player sessions were run for this document. Build 69 is a *candidate reference*, not evidence that this checkout or its optional typed-provider integrations are in the staged binary. Compare the candidate's exact JAR hashes and resources with the source and provider receipts before attributing behavior to the shipped pack. This repository does not by itself qualify the friends' world.
 
