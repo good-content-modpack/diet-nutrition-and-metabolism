@@ -31,14 +31,14 @@ ordering="AFTER"
 side="BOTH"
 
 [[dependencies.${mod_id}]]
-modId="better_spicy_farmers"
+modId="spices_and_seasoning"
 mandatory=false
 versionRange="[0,)"
 ordering="NONE"
 side="BOTH"
 
 [[dependencies.${mod_id}]]
-modId="better_drinking_water"
+modId="water_collection"
 mandatory=false
 versionRange="[1.1.0,)"
 ordering="NONE"

@@ -7,15 +7,15 @@ plugins {
 }
 
 mixin {
-    add sourceSets.main, 'better_survival_physiology.refmap.json'
-    config 'better_survival_physiology.mixins.json'
+    add sourceSets.main, 'nutrition_and_metabolism.refmap.json'
+    config 'nutrition_and_metabolism.mixins.json'
 }
 
 version = mod_version
 group = mod_group_id
 
 base {
-    archivesName = 'better-survival-physiology'
+    archivesName = 'diet-nutrition-and-metabolism'
 }
 
 java {
@@ -46,15 +46,15 @@ sourceSets {
     if (sourcePaidProviders) {
         paidWaterSource {
             java.srcDirs = []; resources.srcDirs = []
-            output.classesDirs.setFrom files('../better-drinking-water/build/classes/java/main',
-                    '../better-drinking-water/build/tmp/compileJava')
-            output.resourcesDir = file('../better-drinking-water/build/resources/main')
+            output.classesDirs.setFrom files('../thirst-was-taken-water-collection-and-purification/build/classes/java/main',
+                    '../thirst-was-taken-water-collection-and-purification/build/tmp/compileJava')
+            output.resourcesDir = file('../thirst-was-taken-water-collection-and-purification/build/resources/main')
         }
         paidSpiceSource {
             java.srcDirs = []; resources.srcDirs = []
-            output.classesDirs.setFrom files('../better-spicy-farmers/build/classes/java/main',
-                    '../better-spicy-farmers/build/tmp/compileJava')
-            output.resourcesDir = file('../better-spicy-farmers/build/resources/main')
+            output.classesDirs.setFrom files('../farmers-delight-and-dynamic-trees-spices-sauces-and-seasoning/build/classes/java/main',
+                    '../farmers-delight-and-dynamic-trees-spices-sauces-and-seasoning/build/tmp/compileJava')
+            output.resourcesDir = file('../farmers-delight-and-dynamic-trees-spices-sauces-and-seasoning/build/resources/main')
         }
     }
 }
@@ -63,7 +63,7 @@ if (sourcePaidProviders) {
         tasks.named("compile${name}Java").configure { enabled = false }
         tasks.named("process${name}Resources").configure { enabled = false }
     }
-    ['better-drinking-water', 'better-spicy-farmers'].each { repo ->
+    ['thirst-was-taken-water-collection-and-purification', 'farmers-delight-and-dynamic-trees-spices-sauces-and-seasoning'].each { repo ->
         if (!file("../${repo}/build/resources/main/META-INF/mods.toml").isFile()
                 || !file("../${repo}/build/classes/java/main").isDirectory())
             throw new GradleException("Missing compiled source mod outputs for ${repo}")
@@ -76,8 +76,8 @@ def thermalRunDirectory = layout.buildDirectory.dir("thermal-probe/${UUID.random
 tasks.named('processThermalFixtureResources', ProcessResources) {
     dependsOn tasks.named('compileJava')
     // Mixin bootstrap reads the fixture classpath before Forge assembles dev-mod roots.
-    from 'src/main/resources/better_survival_physiology.mixins.json'
-    from layout.buildDirectory.file('tmp/compileJava/better_survival_physiology.refmap.json')
+    from 'src/main/resources/nutrition_and_metabolism.mixins.json'
+    from layout.buildDirectory.file('tmp/compileJava/nutrition_and_metabolism.refmap.json')
 }
 
 tasks.named('processNativeFixtureResources', ProcessResources) {
@@ -85,13 +85,13 @@ tasks.named('processNativeFixtureResources', ProcessResources) {
         dependsOn tasks.named('compileJava')
         // The dev-mod source has no reobf JAR manifest: mount the freshly generated
         // core refmap with its nonshipping fixture, rather than loading a stale JAR.
-        from(layout.buildDirectory.file('tmp/compileJava/better_survival_physiology.refmap.json')) { into '' }
+        from(layout.buildDirectory.file('tmp/compileJava/nutrition_and_metabolism.refmap.json')) { into '' }
     }
     // Same authored Create-6 Respite repairs as the provider's native fixture, never production resources.
     ['recipes/filling/water_cup.json', 'recipes/pouring/water_cup.json',
      'recipes/emptying/water_cup.json', 'loot_tables/blocks/kettle.json',
      'advancements/main/stunt_tea_bush.json'].each { relative ->
-        from("../../better-content-modpack/kubejs/data/farmersrespite/${relative}") {
+        from("../../good-content-modpack/kubejs/data/farmersrespite/${relative}") {
             into "data/farmersrespite/${relative.substring(0, relative.lastIndexOf('/'))}"
         }
     }
@@ -132,12 +132,12 @@ minecraft {
                 property 'mixin.debug.export', 'true'
                 property 'mixin.debug.export.filter', 'com.illusivesoulworks.diet.common.DietApiImpl'
                 mods {
-                    better_drinking_water { source sourceSets.paidWaterSource }
-                    better_spicy_farmers { source sourceSets.paidSpiceSource }
+                    water_collection { source sourceSets.paidWaterSource }
+                    spices_and_seasoning { source sourceSets.paidSpiceSource }
                 }
-                args '--mixin.config', 'better_drinking_water.mixins.json'
-                ['better_spicy_farmers.runtime.mixins.json', 'better_spicy_farmers.diet.mixins.json',
-                 'better_spicy_farmers.seasoning.mixins.json'].each { config -> args '--mixin.config', config }
+                args '--mixin.config', 'water_collection.mixins.json'
+                ['spices_and_seasoning.runtime.mixins.json', 'spices_and_seasoning.diet.mixins.json',
+                 'spices_and_seasoning.seasoning.mixins.json'].each { config -> args '--mixin.config', config }
             }
         }
     }
@@ -151,20 +151,20 @@ if (stagedProviders != null && stagedProviders.isBlank()) throw new GradleExcept
 if (beverageOverride == null && stagedProviders == null)
     throw new GradleException('Bind newly qualified Water via -PdrinkingWaterRuntimeJar=... or canonical BC_CUSTOM_MOD_JAR_DIR')
 def beverageInput = file(beverageOverride != null ? beverageOverride :
-        new File(stagedProviders, 'better-drinking-water-1.1.0.jar'))
+        new File(stagedProviders, 'thirst-was-taken-water-collection-and-purification-1.1.0.jar'))
 if (!beverageInput.isFile()) throw new GradleException("Stage the beverage provider first: ${beverageInput}")
 def beverageBytes = beverageInput.bytes
 def beverageHash = java.security.MessageDigest.getInstance('SHA-256').digest(beverageBytes).encodeHex().toString()
 // Outside buildDir: canonical `clean verifyFull` must not remove the already-resolved provider.
 def beverageDirectory = file(".gradle/beverage-provider/${beverageHash}")
-def beverageSnapshot = new File(beverageDirectory, "better-drinking-water-${beverageHash}.jar")
+def beverageSnapshot = new File(beverageDirectory, "thirst-was-taken-water-collection-and-purification-${beverageHash}.jar")
 if (!beverageSnapshot.isFile()) {
     beverageDirectory.mkdirs()
     java.nio.file.Files.write(beverageSnapshot.toPath(), beverageBytes)
 } else if (!java.util.Arrays.equals(beverageSnapshot.bytes, beverageBytes)) {
     throw new GradleException("Corrupted immutable beverage snapshot: ${beverageSnapshot}")
 }
-def beverageDependency = "bettercontent.beverage.local:better-drinking-water:${beverageHash}"
+def beverageDependency = "goodcontent.beverage.local:thirst-was-taken-water-collection-and-purification:${beverageHash}"
 
 // Compilation of the optional Spice integration uses a content-addressed, separately
 // source-tested provider; its JAR is NOT shipped inside physiology or copied to the pack.
@@ -183,32 +183,32 @@ def spicyInput = file(spicyOverride)
 def typedWaterClasses = file(typedWaterOverride)
 def typedSpiceClasses = file(typedSpiceOverride)
 if (!spicyInput.isFile() || !typedWaterClasses.isDirectory()
-        || !new File(typedWaterClasses, 'com/bettercontent/betterdrinkingwater/PlantDrinks.class').isFile()
-        || !new File(typedWaterClasses, 'com/bettercontent/betterdrinkingwater/api/BeverageEvents.class').isFile()
+        || !new File(typedWaterClasses, 'com/goodcontent/watercollection/PlantDrinks.class').isFile()
+        || !new File(typedWaterClasses, 'com/goodcontent/watercollection/api/BeverageEvents.class').isFile()
         || !typedSpiceClasses.isDirectory()
-        || !new File(typedSpiceClasses, 'com/bettercontent/betterspicyfarmers/api/event/NativePlacedServingEvent.class').isFile())
+        || !new File(typedSpiceClasses, 'com/goodcontent/spicesandseasoning/api/event/NativePlacedServingEvent.class').isFile())
     throw new GradleException('Missing explicit real Spice JAR or typed Water/Spice compile-only class snapshot')
 def spicyBytes = spicyInput.bytes
 def spicyHash = java.security.MessageDigest.getInstance('SHA-256').digest(spicyBytes).encodeHex().toString()
 def spicyDirectory = file(".gradle/spice-provider/${spicyHash}")
-def spicySnapshot = new File(spicyDirectory, "better-spicy-farmers-${spicyHash}.jar")
+def spicySnapshot = new File(spicyDirectory, "farmers-delight-and-dynamic-trees-spices-sauces-and-seasoning-${spicyHash}.jar")
 if (!spicySnapshot.isFile()) {
     spicyDirectory.mkdirs()
     java.nio.file.Files.write(spicySnapshot.toPath(), spicyBytes)
 } else if (!java.util.Arrays.equals(spicySnapshot.bytes, spicyBytes)) {
     throw new GradleException("Corrupted immutable Spice snapshot: ${spicySnapshot}")
 }
-def spicyDependency = "bettercontent.spice.local:better-spicy-farmers:${spicyHash}"
+def spicyDependency = "goodcontent.spice.local:farmers-delight-and-dynamic-trees-spices-sauces-and-seasoning:${spicyHash}"
 
 repositories {
     exclusiveContent {
         forRepository { flatDir { dirs beverageDirectory } }
         // Only the raw snapshot is exclusive; ForgeGradle supplies mapped versions.
-        filter { includeVersion('bettercontent.beverage.local', 'better-drinking-water', beverageHash) }
+        filter { includeVersion('goodcontent.beverage.local', 'thirst-was-taken-water-collection-and-purification', beverageHash) }
     }
     exclusiveContent {
         forRepository { flatDir { dirs spicyDirectory } }
-        filter { includeVersion('bettercontent.spice.local', 'better-spicy-farmers', spicyHash) }
+        filter { includeVersion('goodcontent.spice.local', 'farmers-delight-and-dynamic-trees-spices-sauces-and-seasoning', spicyHash) }
     }
     maven { url = 'https://maven.createmod.net' }
     maven { url = 'https://maven.ithundxr.dev/mirror' }
@@ -333,7 +333,7 @@ tasks.register('prepareThermalProbe', Copy) {
     from('src/nativeFixture/resources/gameteststructures') { into 'gameteststructures' }
     from 'src/nativeFixture/server.properties'
     from 'src/thermalFixture/eula.txt'
-    from('../../better-content-modpack/config/coldsweat/main.toml') {
+    from('../../good-content-modpack/config/coldsweat/main.toml') {
         into 'config/coldsweat'
         // This legacy fixture explicitly exercises the custom seam disabled by the pack.
         filter { line -> line.trim().startsWith('"Disabled Temperature Modifiers" = ')

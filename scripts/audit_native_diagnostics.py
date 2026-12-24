@@ -6,7 +6,7 @@ import re
 
 THIRST_APPLICATION = re.compile(
     r'^\[[^\]\r\n]+\] \[[^\]\r\n]+/DEBUG\] \[mixin/\]: '
-    r'Mixing thirst\.AddLootTableModifierMixin from better_compat_fixes\.mixins\.json '
+    r'Mixing thirst\.AddLootTableModifierMixin from cross_mod_fixes\.mixins\.json '
     r'into dev\.ghen\.thirst\.foundation\.common\.loot\.AddLootTableModifier$')
 
 FAILURES = ('/ERROR]', '/FATAL]', '[ERROR]', '[FATAL]', 'Mixin apply failed',

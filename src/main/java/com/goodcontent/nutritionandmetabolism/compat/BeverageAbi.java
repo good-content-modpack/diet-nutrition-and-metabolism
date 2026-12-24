@@ -1,0 +1,19 @@
+package com.goodcontent.nutritionandmetabolism.compat;
+
+import java.util.function.Predicate;
+
+/** Pure resource-level ABI admission, deliberately not reflective class loading or error recovery. */
+public final class BeverageAbi {
+    private BeverageAbi() {}
+    public static boolean supportsTyped(Predicate<String> hasResource) {
+        boolean plants = hasResource.test("com/goodcontent/watercollection/PlantDrinks.class");
+        boolean events = hasResource.test("com/goodcontent/watercollection/api/BeverageEvents.class");
+        if (plants != events) throw new IllegalStateException("Partial Water Collection & Purification typed API; unsupported provider");
+        if (!plants) return false; // Explicit legacy ABI, not an exception fallback.
+        for (String nested : new String[]{"Profile", "Check", "Sip"}) {
+            if (!hasResource.test("com/goodcontent/watercollection/api/BeverageEvents$" + nested + ".class"))
+                throw new IllegalStateException("Incomplete Water Collection & Purification typed API: " + nested);
+        }
+        return true;
+    }
+}

@@ -6,7 +6,7 @@ class NativeDiagnosticsTest(unittest.TestCase):
     def setUp(self):
         self.complete = 'All 44 required tests passed\n44 GAME TESTS COMPLETE'
         self.application = ('[24Oct2026 22:04:51.077] [modloading-worker-0/DEBUG] [mixin/]: '
-                            'Mixing thirst.AddLootTableModifierMixin from better_compat_fixes.mixins.json '
+                            'Mixing thirst.AddLootTableModifierMixin from cross_mod_fixes.mixins.json '
                             'into dev.ghen.thirst.foundation.common.loot.AddLootTableModifier')
         # Verbatim historical native failure, Water gate20261020T224535Z latest.log:58.
         self.real_warn = ('[21Oct2026 09:46:03.457] [main/WARN] [net.minecraftforge.common.loot.LootModifierManager/]: '
@@ -41,7 +41,7 @@ class NativeDiagnosticsTest(unittest.TestCase):
         for debug in ['[main/DEBUG] native setup', self.application + '\n' + self.application,
                       self.application.replace('thirst.AddLootTableModifierMixin', 'thirst.OtherMixin'),
                       self.application.replace('into dev.ghen.thirst', 'into other.thirst'),
-                      self.application.replace('better_compat_fixes.mixins.json', 'other.mixins.json'),
+                      self.application.replace('cross_mod_fixes.mixins.json', 'other.mixins.json'),
                       self.application.replace('/DEBUG]', '/INFO]'),
                       'quoted: ' + self.application]:
             with self.subTest(debug=debug), self.assertRaisesRegex(AssertionError, 'application witness'):

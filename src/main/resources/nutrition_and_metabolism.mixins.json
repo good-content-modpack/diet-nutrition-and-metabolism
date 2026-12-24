@@ -1,0 +1,23 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.goodcontent.nutritionandmetabolism.mixin",
+  "plugin": "com.goodcontent.nutritionandmetabolism.mixin.NativeFoodMixinPlugin",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "nutrition_and_metabolism.refmap.json",
+  "mixins": [
+    "MobEffectInstanceAccessor",
+    "DietDecayMixin",
+    "DietGroupLoaderMixin",
+    "DietApplyGuardMixin",
+    "NativeLunchBagFinishMixin",
+    "PlayerExhaustionMixin",
+    "ThirstExhaustionMixin"
+  ],
+  "client": [
+    "DietFoodTooltipMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

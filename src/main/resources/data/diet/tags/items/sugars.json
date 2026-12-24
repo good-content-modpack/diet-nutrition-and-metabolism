@@ -1,7 +1,7 @@
 {
   "replace": false,
   "values": [
-    "#better_survival_physiology:sugar_medium",
-    "#better_survival_physiology:sugar_high"
+    "#nutrition_and_metabolism:sugar_medium",
+    "#nutrition_and_metabolism:sugar_high"
   ]
 }

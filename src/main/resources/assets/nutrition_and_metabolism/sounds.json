@@ -1,0 +1,8 @@
+{
+  "aspect.power": { "sounds": ["nutrition_and_metabolism:aspect/impact"] },
+  "aspect.motion": { "sounds": ["nutrition_and_metabolism:aspect/mobility"] },
+  "aspect.endurance": { "sounds": ["nutrition_and_metabolism:aspect/robustness"] },
+  "aspect.renewal": { "sounds": ["nutrition_and_metabolism:aspect/renewal"] },
+  "aspect.control": { "sounds": ["nutrition_and_metabolism:aspect/control"] },
+  "aspect.tempo_broken": { "sounds": ["nutrition_and_metabolism:aspect/tempo_broken"] }
+}

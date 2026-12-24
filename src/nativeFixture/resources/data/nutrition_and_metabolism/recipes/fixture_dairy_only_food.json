@@ -1,0 +1,5 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [{"item": "brewinandchewin:flaxen_cheese_wedge"}],
+  "result": {"item": "nutrition_and_metabolism:fixture_dairy_only_food"}
+}
