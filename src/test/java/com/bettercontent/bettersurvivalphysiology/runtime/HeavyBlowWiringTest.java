@@ -46,7 +46,7 @@ class HeavyBlowWiringTest {
     @Test
     void pinnedEpicFightHitsUseNativePlayerAttackRatherThanNeedingAnotherCueListener() throws Exception {
         Path jar = Path.of(System.getProperty("salience.nativeEpicFight"));
-        assertEquals("69566cf70ae2d91d3f2564c608f014c87e290cef6215c2a27719851165485f73",
+        assertEquals("5d57c01ca676bcede98421e2c5cdd11027d4924e5fe9b5b5fcba23ce6084ef9e",
                 HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(jar))));
         Path evidence = Files.createTempDirectory(Path.of("build"), "native-heavy-blow-").resolve("PlayerPatch.javap.txt");
         Process process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "javap").toString(),
