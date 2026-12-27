@@ -39,7 +39,9 @@ class NativeBeverageDietContractTest {
             assertTrue(source.contains("if (ownsCompleted(event.getStack())) event.setCanceled(true)"),
                     "Only a completed typed whole-drink receipt may veto the duplicate Diet award");
             assertTrue(source.contains("NativeCupOwnership.typedWholeCompletion("));
-            assertTrue(source.contains("claim.isPresent(), claim.map("));
+            assertTrue(source.contains("if (inspection.invalid()) return true;"));
+            assertTrue(source.contains("NativeDrinkFacts.isCup(stack),"));
+            assertTrue(source.contains("NativeCupIntake.suppressNativeNutrition(stack)"));
             String writer = Files.readString(Path.of("src/main/java/com/goodcontent/nutritionandmetabolism/nutrition/CommittedDietIntake.java"));
             assertTrue(source.contains("CommittedDietIntake.commit("));
             assertTrue(writer.contains("gains.forEach((group, gain) -> diet.setValue"));
