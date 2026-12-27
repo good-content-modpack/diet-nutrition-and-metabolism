@@ -13,6 +13,13 @@ public final class BeverageAvailability {
             return BeverageAbi.supportsTyped(path -> loader.getResource(path) != null);
         }
     }
+    public static void validateProvider() {
+        if (!ModList.get().isLoaded("water_collection")) return;
+        try { typed(); }
+        catch (ExceptionInInitializerError failure) {
+            throw new IllegalStateException("Unsupported Water Collection & Purification typed beverage API; install a matching provider", failure.getCause());
+        }
+    }
     public static boolean typed() {
         return ModList.get().isLoaded("water_collection") && Typed.PRESENT
                 && com.goodcontent.nutritionandmetabolism.api.BeverageProfiles.available();

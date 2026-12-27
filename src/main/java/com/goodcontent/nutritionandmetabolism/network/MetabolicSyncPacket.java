@@ -2,6 +2,7 @@ package com.goodcontent.nutritionandmetabolism.network;
 
 import com.goodcontent.nutritionandmetabolism.client.ClientMetabolicState;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraftforge.network.NetworkDirection;
 import net.minecraftforge.network.NetworkEvent;
 import java.util.function.Supplier;
 
@@ -36,8 +37,9 @@ public record MetabolicSyncPacket(
 
     public static void handle(MetabolicSyncPacket packet, Supplier<NetworkEvent.Context> contexts) {
         NetworkEvent.Context context = contexts.get();
-        context.enqueueWork(() -> ClientMetabolicState.accept(packet));
         context.setPacketHandled(true);
+        if (context.getDirection() != NetworkDirection.PLAY_TO_CLIENT) return;
+        context.enqueueWork(() -> ClientMetabolicState.accept(packet));
     }
 
     public float nutrient(int index) { return new float[]{proteins, fruits, grains, vegetables, dairy}[index]; }

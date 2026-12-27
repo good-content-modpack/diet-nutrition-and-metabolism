@@ -36,7 +36,7 @@ public final class DietAwardGuard {
         // Diet's tracker may have retained values from the previous suite across reload.
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             tracker(player).initSuite();
-            validateTracker(player);
+            validateAndRepairTracker(player);
             tracker(player).sync();
         }
     }
@@ -68,14 +68,20 @@ public final class DietAwardGuard {
     }
 
     public static void validateTracker(ServerPlayer player) {
+        if (validateAndRepairTracker(player)) tracker(player).sync();
+    }
+
+    private static boolean validateAndRepairTracker(ServerPlayer player) {
         IDietTracker tracker = tracker(player);
         validateRoster(DietGroups.getGroups(player.level()).stream().map(g -> g.getName()).collect(Collectors.toSet()),
                 DietSuites.getSuite(player.level(), tracker.getSuite()).orElseThrow(() ->
                         new IllegalStateException("Diet config error: missing player suite " + tracker.getSuite()))
                         .getGroups().stream().map(g -> g.getName()).collect(Collectors.toSet()));
-        if (!tracker.getSuite().equals("builtin") || !tracker.getValues().keySet().equals(NativeDietRoster.GROUPS))
+        var balances = tracker.getValues();
+        if (!tracker.getSuite().equals("builtin") || !balances.keySet().equals(NativeDietRoster.GROUPS))
             throw new IllegalStateException("Diet config error: player " + player.getUUID() + " suite="
-                    + tracker.getSuite() + ", tracker=" + tracker.getValues().keySet());
+                    + tracker.getSuite() + ", tracker=" + balances.keySet());
+        return DietBalances.repair(balances, tracker::setValue);
     }
 
     private static IDietTracker tracker(ServerPlayer player) {

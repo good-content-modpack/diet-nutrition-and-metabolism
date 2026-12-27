@@ -58,6 +58,16 @@ class MetabolicMathTest {
         assertTrue(sugar < .5, "Self-acceleration must shorten the baseline half-life");
     }
 
+    @Test
+    void invalidProviderClearanceFallsBackToBoundedStandaloneDecay() {
+        double standalone = .8 - MetabolicMath.sugarDrain(.5) / MetabolicMath.ALCOHOL_CLEAR_TICKS;
+        for (double invalid : new double[]{Double.NaN, Double.NEGATIVE_INFINITY, -1, .9, 2}) {
+            assertEquals(standalone, MetabolicMath.alcoholAfterTick(.8, .5, invalid), 1.0e-12);
+        }
+        assertEquals(.6, MetabolicMath.alcoholAfterTick(.8, .5, .6));
+        assertEquals(0, MetabolicMath.alcoholAfterTick(0, .5, Double.POSITIVE_INFINITY));
+    }
+
     private static boolean hasPublicMethod(String source, String name) {
         return source.matches("(?s).*\\bpublic\\s+(?:static\\s+)?[^;{}]*\\b" + name + "\\s*\\(.*");
     }

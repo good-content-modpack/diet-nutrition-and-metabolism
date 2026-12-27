@@ -5,17 +5,16 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 
 @Mixin(Player.class)
 public abstract class PlayerExhaustionMixin {
-    @Inject(method = "causeFoodExhaustion", at = @At("HEAD"), cancellable = true)
-    private void systemicSalience$scaleActionExhaustion(float amount, CallbackInfo ci) {
-        if (!((Object) this instanceof ServerPlayer player)) return;
+    // Vanilla decides whether the player can accrue exhaustion before this invocation.
+    @ModifyArg(method = "causeFoodExhaustion", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/food/FoodData;addExhaustion(F)V"), index = 0)
+    private float systemicSalience$scaleActionExhaustion(float amount) {
+        if (!((Object) this instanceof ServerPlayer player)) return amount;
         float multiplier = GameplayHooks.hungerMultiplier(player);
-        if (multiplier == 1.0f) return;
-        if (multiplier > 0.0f) player.getFoodData().addExhaustion(amount * multiplier);
-        ci.cancel();
+        return multiplier > 0 ? amount * multiplier : 0;
     }
 }

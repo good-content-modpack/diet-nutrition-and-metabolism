@@ -92,7 +92,11 @@ public final class MetabolicState {
 
     public static MetabolicState load(CompoundTag tag) {
         MetabolicState state = new MetabolicState();
-        state.consume(tag.getFloat("rush"), tag.getFloat("heat"), tag.getFloat("intoxication"));
+        // Saved strengths are independent: one damaged value must not prevent
+        // login or discard the other paid effects and their cooldowns.
+        state.sugar = storedStrength(tag.getFloat("rush"));
+        state.spice = storedStrength(tag.getFloat("heat"));
+        state.alcohol = storedStrength(tag.getFloat("intoxication"));
         state.blackout = tag.getBoolean(BLACKOUT);
         state.blackoutX = tag.getDouble("blackout_x");
         state.blackoutY = tag.getDouble("blackout_y");
@@ -108,6 +112,7 @@ public final class MetabolicState {
         return state;
     }
 
+    private static float storedStrength(float value) { return Float.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0; }
     private static int decrement(int ticks) { return Math.max(0, ticks - 1); }
     private static int nonnegative(int value) { return Math.max(0, value); }
     private static boolean validToken(String value) {

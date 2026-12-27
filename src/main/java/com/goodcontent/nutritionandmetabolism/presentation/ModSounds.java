@@ -19,7 +19,7 @@ public final class ModSounds {
 
     static {
         for (AspectIdentity aspect : AspectIdentity.values()) {
-            String path = "aspect." + aspect.name().toLowerCase();
+            String path = aspect.soundPath();
             ASPECTS.put(aspect, SOUNDS.register(path,
                     () -> SoundEvent.createVariableRangeEvent(new ResourceLocation(SystemicSalienceMod.MOD_ID, path))));
         }

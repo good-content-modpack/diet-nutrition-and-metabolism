@@ -14,8 +14,11 @@ public final class SystemicSalienceMod {
 
     public SystemicSalienceMod() {
         com.goodcontent.nutritionandmetabolism.diagnostics.RuntimeDiagnostics.initialize();
-        ModSounds.register(FMLJavaModLoadingContext.get().getModEventBus());
-        com.goodcontent.nutritionandmetabolism.clothing.WoolClothing.register(FMLJavaModLoadingContext.get().getModEventBus());
+        var bus = FMLJavaModLoadingContext.get().getModEventBus();
+        ModSounds.register(bus);
+        com.goodcontent.nutritionandmetabolism.clothing.WoolClothing.register(bus);
+        bus.addListener((net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent event) ->
+                com.goodcontent.nutritionandmetabolism.compat.BeverageAvailability.validateProvider());
         ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, SalienceConfig.SPEC);
         SalienceNetwork.init();
         if (net.minecraftforge.fml.ModList.get().isLoaded("cold_sweat"))

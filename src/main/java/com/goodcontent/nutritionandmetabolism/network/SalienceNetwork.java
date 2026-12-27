@@ -6,9 +6,11 @@ import com.goodcontent.nutritionandmetabolism.nutrition.NutritionSnapshot;
 import com.goodcontent.nutritionandmetabolism.presentation.PresentationSnapshot;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.network.NetworkDirection;
 import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
+import java.util.Optional;
 
 public final class SalienceNetwork {
     private static final String PROTOCOL = "9";
@@ -23,7 +25,8 @@ public final class SalienceNetwork {
 
     public static void init() {
         CHANNEL.registerMessage(0, MetabolicSyncPacket.class,
-                MetabolicSyncPacket::encode, MetabolicSyncPacket::decode, MetabolicSyncPacket::handle);
+                MetabolicSyncPacket::encode, MetabolicSyncPacket::decode, MetabolicSyncPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }
 
     public static void sync(ServerPlayer player, NutritionSnapshot nutrition, MetabolicState state) {

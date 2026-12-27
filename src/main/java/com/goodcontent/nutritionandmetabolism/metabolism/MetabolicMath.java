@@ -35,9 +35,16 @@ public final class MetabolicMath {
     }
 
     public static double tickAlcohol(double alcohol, double sugar) {
-        if (com.goodcontent.nutritionandmetabolism.api.BeverageProfiles.available())
-            return com.goodcontent.nutritionandmetabolism.api.BeverageProfiles.tickAlcohol(alcohol, sugar);
-        return clamp01(alcohol - sugarDrain(sugar) / ticks(configured(SalienceConfig.ALCOHOL_CLEAR_MINUTES, 20.0)));
+        double current = Double.isFinite(alcohol) ? clamp01(alcohol) : 0;
+        double carbs = Double.isFinite(sugar) ? clamp01(sugar) : 0;
+        double proposed = com.goodcontent.nutritionandmetabolism.api.BeverageProfiles.available()
+                ? com.goodcontent.nutritionandmetabolism.api.BeverageProfiles.tickAlcohol(current, carbs) : Double.NaN;
+        return alcoholAfterTick(current, carbs, proposed);
+    }
+
+    static double alcoholAfterTick(double current, double sugar, double proposed) {
+        if (Double.isFinite(proposed) && proposed >= 0 && proposed <= current) return proposed;
+        return clamp01(current - sugarDrain(sugar) / ticks(configured(SalienceConfig.ALCOHOL_CLEAR_MINUTES, 20.0)));
     }
 
     public static double clamp01(double value) {

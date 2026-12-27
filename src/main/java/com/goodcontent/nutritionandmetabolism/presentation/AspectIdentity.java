@@ -44,5 +44,6 @@ public enum AspectIdentity {
     }
 
     public static Comparator<AspectIdentity> displayOrder() { return Comparator.comparingInt(value -> value.groupOrder); }
+    String soundPath() { return "aspect." + name().toLowerCase(Locale.ROOT); }
     public String badge() { return Character.toString(0xE100 + icon); }
 }

@@ -52,6 +52,7 @@ class BeverageIntegrationContractTest {
     void optionalIntegrationIsGuardedAndProviderIsNotBundled() throws Exception {
         String entry = Files.readString(Path.of("src/main/java/com/goodcontent/nutritionandmetabolism/SystemicSalienceMod.java"));
         assertFalse(entry.contains("BeverageCompat.register()"));
+        assertTrue(entry.contains("FMLCommonSetupEvent") && entry.contains("BeverageAvailability.validateProvider()"));
         String provider = Files.readString(Path.of("../thirst-was-taken-water-collection-and-purification/src/main/java/com/goodcontent/watercollection/WaterSurvival.java"));
         assertTrue(provider.contains("ModList.get().isLoaded(\"nutrition_and_metabolism\")"));
         assertTrue(provider.contains("PhysiologyLoaded.register()"));

@@ -67,7 +67,7 @@ public final class SalienceEvents {
     private static final UUID ALCOHOL_MOVE = UUID.fromString("737044e1-940d-4ddb-beb3-bd968cdfa08d");
     private static final UUID ALCOHOL_USE_SPEED = UUID.fromString("3295f760-2016-4cbb-8803-331b8b17e9b5");
     private static final UUID ALCOHOL_ATTACK_TIMING = UUID.fromString("fb8c17f4-59c7-4cb4-b6e9-c31316286787");
-    private static final Map<UUID, ConsumptionStart> CONSUMPTION_STARTS = new HashMap<>();
+    private static final Map<UUID, ObservedUse> CONSUMPTION_STARTS = new HashMap<>();
     private static final Map<UUID, PendingMeal> PENDING_MEALS = new HashMap<>();
     private static final Map<UUID, Map<MobEffect, EffectStamp>> FRUIT_EFFECT_STARTS = new HashMap<>();
     private static final Map<UUID, PendingFruitEffects> PENDING_FRUIT_EFFECTS = new HashMap<>();
@@ -167,9 +167,11 @@ public final class SalienceEvents {
         if (state.blackout) event.setCanceled(true);
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onUseStart(LivingEntityUseItemEvent.Start event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        CONSUMPTION_STARTS.remove(player.getUUID());
+        FRUIT_EFFECT_STARTS.remove(player.getUUID());
         if (com.goodcontent.nutritionandmetabolism.compat.BeverageAvailability.manages(event.getItem())) return;
         ItemStack stack = event.getItem();
         if (com.goodcontent.nutritionandmetabolism.api.CulinaryNutritionApi.resolve(player, stack).isPresent()) {
@@ -182,15 +184,16 @@ public final class SalienceEvents {
             MetabolicState state = MetabolicStateStore.get(player);
             if (state.blackout) { event.setCanceled(true); return; }
             NutritionSnapshot before = DietBridge.snapshot(player);
-            CONSUMPTION_STARTS.put(player.getUUID(), new ConsumptionStart(
-                    before, before.sugar(), before.alcohol(), stack.isEdible()));
+            CONSUMPTION_STARTS.put(player.getUUID(), new ObservedUse(stack.copy(), new ConsumptionStart(
+                    before, before.sugar(), before.alcohol(), stack.isEdible())));
             if (isFruitFood(stack)) FRUIT_EFFECT_STARTS.put(player.getUUID(), snapshotEffects(player));
         }
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(receiveCanceled = true)
     public static void onUseStop(LivingEntityUseItemEvent.Stop event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            CONSUMPTION_STARTS.remove(player.getUUID());
             FRUIT_EFFECT_STARTS.remove(player.getUUID());
         }
     }
@@ -203,14 +206,17 @@ public final class SalienceEvents {
         if (com.goodcontent.nutritionandmetabolism.api.CulinaryNutritionApi.resolve(player, stack).isPresent()) {
             return; // Root culinary completion dispatcher is the sole committed-serving owner.
         }
+        UUID owner = player.getUUID();
+        ObservedUse observed = CONSUMPTION_STARTS.get(owner);
+        ConsumptionStart start = observed != null && ItemStack.matches(observed.input(), stack)
+                && CONSUMPTION_STARTS.remove(owner, observed) ? observed.start() : null;
         if (player.isCreative() || player.isSpectator() || ItemStack.matches(stack, event.getResultStack())
                 || com.goodcontent.nutritionandmetabolism.api.BeverageProfiles.completedExternally(stack)) {
-            CONSUMPTION_STARTS.remove(player.getUUID());
-            FRUIT_EFFECT_STARTS.remove(player.getUUID());
+            if (start != null) FRUIT_EFFECT_STARTS.remove(owner);
             return;
         }
         MetabolicState state = MetabolicStateStore.get(player);
-        if (isFruitFood(stack)) culinaryEffectsCompleted(player);
+        if (start != null && isFruitFood(stack)) culinaryEffectsCompleted(player);
         double units = SpiceBridge.resolveUnits(player, stack);
         // The vanilla cake adapter emits one Finish per slice. Spice already portions its own dose.
         double fraction = stack.is(net.minecraft.world.item.Items.CAKE) ? 1.0 / 7 : 1;
@@ -230,8 +236,7 @@ public final class SalienceEvents {
         if (stack.is(net.minecraft.world.item.Items.MILK_BUCKET)) {
             DietBridge.awardMilk(player);
         }
-        ConsumptionStart start = CONSUMPTION_STARTS.remove(player.getUUID());
-        if (start != null) PENDING_MEALS.put(player.getUUID(), new PendingMeal(start, player.level().getGameTime() + 1L));
+        if (start != null) PENDING_MEALS.put(owner, new PendingMeal(start, player.level().getGameTime() + 1L));
     }
 
     @SubscribeEvent
@@ -381,8 +386,8 @@ public final class SalienceEvents {
         if (nutrition.dairy() >= SalienceConfig.FOURTH && state.dairyCleanseCooldown == 0) {
             for (MobEffectInstance effect : new ArrayList<>(player.getActiveEffects())) {
                 if (effect.getEffect().getCategory() == MobEffectCategory.HARMFUL && !effect.isInfiniteDuration()) {
-                    if (player.removeEffect(effect.getEffect()))
-                        metabolicDiscovery(player, com.goodcontent.nutritionandmetabolism.api.event.MetabolicDiscoveryEvent.Kind.CLEANSE, effect.getEffect().getDisplayName().getString());
+                    if (!player.removeEffect(effect.getEffect())) continue;
+                    metabolicDiscovery(player, com.goodcontent.nutritionandmetabolism.api.event.MetabolicDiscoveryEvent.Kind.CLEANSE, effect.getEffect().getDisplayName().getString());
                     state.dairyCleanseCooldown = (int) (20 * 20 / MetabolicMath.amplification(nutrition.sugar()));
                     activation(player, AspectIdentity.CONTROL, "Cleansed " + effect.getEffect().getDisplayName().getString());
                     break;
@@ -560,6 +565,7 @@ public final class SalienceEvents {
 
     private record ConsumptionStart(NutritionSnapshot nutrition, double sugar, double alcohol,
                                     boolean edible) {}
+    private record ObservedUse(ItemStack input, ConsumptionStart start) {}
     private record PendingMeal(ConsumptionStart start, long dueTick) {}
     private record EffectStamp(int duration, int amplifier) {}
     private record PendingFruitEffects(Map<MobEffect, EffectStamp> before, long dueTick) {}

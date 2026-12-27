@@ -53,7 +53,7 @@ public final class CommittedDietIntake {
         // partially award the five-group ledger or publish an incomplete sync.
         var state = MetabolicStateStore.get(player);
         state.consume(portion.sugar(), SpiceBridge.dietGain(portion.paidSpiceUnits()), portion.alcohol());
-        gains.forEach((group, gain) -> diet.setValue(group, (float) Math.min(1, diet.getValue(group) + gain)));
+        gains.forEach((group, gain) -> diet.setValue(group, (float) Math.min(1, DietBalances.bounded(diet.getValue(group)) + gain)));
         if (eatenItem != null)
             net.minecraft.core.registries.BuiltInRegistries.ITEM.getOptional(eatenItem).ifPresent(diet::addEaten);
         diet.sync();
