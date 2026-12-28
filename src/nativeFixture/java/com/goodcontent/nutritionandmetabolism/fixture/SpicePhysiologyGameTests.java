@@ -240,7 +240,7 @@ public final class SpicePhysiologyGameTests {
             if (event.getEntity() == f.player && SpiceRuntime.isConsumption(event.getSource())) f.capture(() ->
                     hits.add(new Hit(f.player.getHealth(), event.getAmount(),
                             event.getSource().getEntity() == null && event.getSource().getDirectEntity() == null,
-                            SpiceRuntime.isPaying(f.player))));
+                            com.goodcontent.nutritionandmetabolism.compat.SpiceBridge.isConsumption(event.getSource()))));
         }
         @SubscribeEvent(priority = EventPriority.LOWEST)
         public void finished(LivingEntityUseItemEvent.Finish event) {

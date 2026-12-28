@@ -32,4 +32,6 @@ def remapTaskType = project.ext.nativeFixtureRemapTaskType
         output.set(layout.buildDirectory.file("native-fixture-providers/${spec.artifact}-${spec.version}.jar"))
     }
     dependencies.add('nativeFixtureRuntimeOnly', files(remap.flatMap { it.output }))
+    // ForgeGradle flattens the launch classpath and loses file producer dependencies.
+    tasks.matching { it.name == 'runGameTestServer' }.configureEach { dependsOn(remap) }
 }
