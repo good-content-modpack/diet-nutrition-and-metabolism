@@ -77,7 +77,9 @@ class AmbientRateSeamContractTest {
                 && source.contains("if (verifiedWorldLayout(original) < 0)"),
                 "dimension re-gathers must reuse only a complete, independently verified WORLD layout");
         assertTrue(source.contains("rates.removeIf(AmbientRateModifier.class::isInstance)")
-                && source.contains("if (ownCount > 1 || own != null"),
+                && source.contains("if (ownCount == 1 && rates.get(rates.size() - 1) == own)")
+                && source.contains("if (ownCount > 0) Temperature.removeModifiers(player, Temperature.Trait.RATE, AmbientRateModifier.class)")
+                && source.contains("if (Temperature.getModifiers(player, Temperature.Trait.RATE).stream().anyMatch(AmbientRateModifier.class::isInstance)) return;"),
                 "dimension re-gathers must normalize only own duplicate RATE modifiers");
 
         Path jar = Path.of(System.getProperty("salience.nativeColdSweat"));
