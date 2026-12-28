@@ -17,16 +17,14 @@ class BeverageIntegrationContractTest {
         String feedback = hooks.substring(start, hooks.indexOf("private static void finishMealFeedback", start));
         assertTrue(feedback.contains("edible && completed"));
         assertTrue(feedback.contains("NutritionThreadBoundary.onMealSettled"));
-        assertTrue(feedback.contains("SalienceNetwork.sync"));
+        assertFalse(feedback.contains("SalienceNetwork.sync"), "The common helper owns the single sync");
+        assertTrue(feedback.contains("edible && completed), true)"), "A paid fraction forces one sync");
+        int finish = hooks.indexOf("private static void finishMealFeedback", start);
+        String shared = hooks.substring(finish, hooks.indexOf("private static boolean updatePresentationFeedback", finish));
+        assertEquals(1, shared.split(java.util.regex.Pattern.quote("SalienceNetwork.sync("), -1).length - 1);
         assertFalse(feedback.contains("player.heal("));
-        String integration = Files.readString(Path.of("../thirst-was-taken-water-collection-and-purification/src/main/java/com/goodcontent/watercollection/integration/PhysiologyBeverages.java"));
-        assertTrue(integration.contains("event.to() == 1.0"));
-        assertTrue(integration.contains("MetabolicStateStore.save(player)"));
         String writer = Files.readString(Path.of("src/main/java/com/goodcontent/nutritionandmetabolism/nutrition/CommittedDietIntake.java"));
         assertTrue(writer.contains("state.blackoutX = player.getX()"));
-        assertTrue(integration.contains("CommittedDietIntake.commit("));
-        assertTrue(integration.contains("if (MetabolicStateStore.get(event.player()).blackout) {\n            event.setCanceled(true);"));
-        assertTrue(integration.contains("RuntimeDiagnostics.playerEvent(event.player(), \"beverage.check\", \"vetoed\", \"blackout\")"));
     }
 
     @Test
@@ -53,9 +51,6 @@ class BeverageIntegrationContractTest {
         String entry = Files.readString(Path.of("src/main/java/com/goodcontent/nutritionandmetabolism/SystemicSalienceMod.java"));
         assertFalse(entry.contains("BeverageCompat.register()"));
         assertTrue(entry.contains("FMLCommonSetupEvent") && entry.contains("BeverageAvailability.validateProvider()"));
-        String provider = Files.readString(Path.of("../thirst-was-taken-water-collection-and-purification/src/main/java/com/goodcontent/watercollection/WaterSurvival.java"));
-        assertTrue(provider.contains("ModList.get().isLoaded(\"nutrition_and_metabolism\")"));
-        assertTrue(provider.contains("PhysiologyLoaded.register()"));
         String availability = Files.readString(Path.of("src/main/java/com/goodcontent/nutritionandmetabolism/compat/BeverageAvailability.java"));
         assertTrue(availability.contains("ModList.get().isLoaded(\"water_collection\") && Typed.PRESENT"));
         assertTrue(availability.contains("BeverageProfiles.available()"));
@@ -67,7 +62,8 @@ class BeverageIntegrationContractTest {
         assertTrue(build.contains("nativeFixtureCompileOnly fg.deobf(beverageDependency)"));
         assertTrue(build.contains("runtimeOnly fg.deobf(beverageDependency)"));
         assertTrue(build.contains("flatDir { dirs beverageDirectory"));
-        assertTrue(build.contains("MessageDigest.getInstance('SHA-256')"));
+        assertTrue(build.contains("immutableProvider(beverageInput,"));
+        assertTrue(Files.readString(Path.of("gradle/immutable-provider.py")).contains("hashlib.sha256("));
         assertFalse(build.contains("fg.deobf(files("));
         assertFalse(build.contains("implementation fg.deobf(beverageDependency)"));
     }

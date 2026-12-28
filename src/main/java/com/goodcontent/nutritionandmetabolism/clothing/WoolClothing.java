@@ -8,6 +8,8 @@ import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.ArmorMaterial;
 import net.minecraft.world.item.ArmorMaterials;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.registries.DeferredRegister;
@@ -38,5 +40,16 @@ public final class WoolClothing {
     private static RegistryObject<Item> garment(String name, ArmorItem.Type type) {
         return ITEMS.register(name, () -> new ArmorItem(FABRIC, type, new Item.Properties()));
     }
-    public static void register(IEventBus bus) { ITEMS.register(bus); }
+    public static void register(IEventBus bus) {
+        ITEMS.register(bus);
+        bus.addListener(WoolClothing::addToCombatTab);
+    }
+
+    private static void addToCombatTab(BuildCreativeModeTabContentsEvent event) {
+        if (event.getTabKey() != CreativeModeTabs.COMBAT) return;
+        event.accept(HELMET);
+        event.accept(CHESTPLATE);
+        event.accept(LEGGINGS);
+        event.accept(BOOTS);
+    }
 }

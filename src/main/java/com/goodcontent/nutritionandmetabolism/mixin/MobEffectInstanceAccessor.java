@@ -11,4 +11,7 @@ public interface MobEffectInstanceAccessor {
 
     @Accessor("duration")
     void systemicSalience$setDuration(int duration);
+
+    @Accessor("amplifier")
+    void systemicSalience$setAmplifier(int amplifier);
 }

@@ -24,7 +24,8 @@ public final class CulinaryNutritionApi {
         }
     }
     @FunctionalInterface public interface Provider {
-        /** Return empty for unmanaged stacks. Must be deterministic and side-effect free; player may be null. */
+        /** Null-player resolution declares stack ownership and a baseline dose. A player-specific
+         * result may adjust that dose; an empty adjustment keeps the baseline. Always side-effect free. */
         Optional<Serving> resolve(Player player, ItemStack stack);
     }
     private static final ServingProviders<Player, ItemStack, Serving> PROVIDERS = new ServingProviders<>();
@@ -45,6 +46,7 @@ public final class CulinaryNutritionApi {
      * must pass their verified paid dose explicitly via the overload below. */
     @Deprecated
     public static boolean complete(ServerPlayer player, ItemStack stack) {
+        if (!eligible(player)) return false;
         var serving = resolve(player, stack);
         if (serving.isEmpty()) return false;
         double units = com.goodcontent.nutritionandmetabolism.compat.SpiceBridge.resolveUnits(player, stack);
@@ -54,11 +56,17 @@ public final class CulinaryNutritionApi {
     }
     /** Verified paid Spice units, captured by the provider AFTER actual completion. */
     public static boolean complete(ServerPlayer player, ItemStack stack, double paidSpiceUnits) {
+        if (!eligible(player)) return false;
         var serving = resolve(player, stack);
         if (serving.isEmpty()) return false;
         CommittedDietIntake.commit(player, stack,
                 new CommittedDietIntake.Portion(serving.get().adjusted(), paidSpiceUnits, serving.get().sugar(), serving.get().alcohol()), true);
         return true;
+    }
+    private static boolean eligible(ServerPlayer player) {
+        return com.goodcontent.nutritionandmetabolism.nutrition.NativePlacedDose.eligible(
+                DietBridge.tracker(player).map(tracker -> tracker.isActive()).orElse(false),
+                player.isCreative(), player.isSpectator());
     }
     /** KC placed bites have no native ItemStack Finish; the Spice owner invokes this ONLY
      * after verifying a real native bite transition. Ordinary item meals remain native Diet.
@@ -67,6 +75,7 @@ public final class CulinaryNutritionApi {
     public static void completeNativePlaced(ServerPlayer player, ItemStack capturedPortion,
                                             int nativeHunger, float nativeSaturation,
                                             double actualFraction, double paidSpiceUnits) {
+        com.goodcontent.nutritionandmetabolism.nutrition.NativePlacedDose.requireFoodValues(nativeHunger, nativeSaturation);
         var diet = DietBridge.tracker(player).orElseThrow(() ->
                 new IllegalStateException("Cannot commit placed nutrition: native Diet tracker unavailable"));
         if (!com.goodcontent.nutritionandmetabolism.nutrition.NativePlacedDose.eligible(

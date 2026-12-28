@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -24,18 +25,18 @@ final class IdentityAssetContractTest {
 
     @Test
     void sugarCrashHasItsOwnBrokenTempoMotif() throws Exception {
-        String sounds = new String(resource("/assets/nutrition_and_metabolism/sounds.json").readAllBytes(), StandardCharsets.UTF_8);
+        String sounds = new String(resource("/assets/nutrition_and_metabolism/sounds.json"), StandardCharsets.UTF_8);
         assertTrue(sounds.contains("aspect.tempo_broken"));
-        byte[] bytes = resource("/assets/nutrition_and_metabolism/sounds/aspect/tempo_broken.ogg").readAllBytes();
+        byte[] bytes = resource("/assets/nutrition_and_metabolism/sounds/aspect/tempo_broken.ogg");
         assertEquals("fb12d0e2905d11d5dab90f25fc5e635dd65dce57a2aa1e3e57b1c3f9240e8e23",
                 HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
     }
 
     @Test
     void everyIdentityHasARegisteredOggMotif() throws Exception {
-        String sounds = new String(resource("/assets/nutrition_and_metabolism/sounds.json").readAllBytes(), StandardCharsets.UTF_8);
+        String sounds = new String(resource("/assets/nutrition_and_metabolism/sounds.json"), StandardCharsets.UTF_8);
         for (AspectIdentity aspect : AspectIdentity.values()) {
-            String id = aspect.name().toLowerCase();
+            String id = aspect.name().toLowerCase(Locale.ROOT);
             String motif = switch (id) {
                 case "power" -> "impact";
                 case "motion" -> "mobility";
@@ -43,7 +44,7 @@ final class IdentityAssetContractTest {
                 default -> id;
             };
             assertTrue(sounds.contains("\"aspect." + id + "\": { \"sounds\": [\"nutrition_and_metabolism:aspect/" + motif + "\"] }"));
-            byte[] bytes = resource("/assets/nutrition_and_metabolism/sounds/aspect/" + motif + ".ogg").readAllBytes();
+            byte[] bytes = resource("/assets/nutrition_and_metabolism/sounds/aspect/" + motif + ".ogg");
             assertTrue(bytes.length > 4000, id);
             assertArrayEquals(new byte[]{'O', 'g', 'g', 'S'}, java.util.Arrays.copyOf(bytes, 4));
             assertEquals(MOTIF_HASHES.get(motif),
@@ -51,9 +52,25 @@ final class IdentityAssetContractTest {
         }
     }
 
-    private InputStream resource(String path) {
-        InputStream stream = getClass().getResourceAsStream(path);
-        assertNotNull(stream, path);
-        return stream;
+    @Test
+    void motifContractUnderTurkishDefaultLocale() throws Exception {
+        var previous = Locale.getDefault();
+        var display = Locale.getDefault(Locale.Category.DISPLAY);
+        var format = Locale.getDefault(Locale.Category.FORMAT);
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+            everyIdentityHasARegisteredOggMotif();
+        } finally {
+            Locale.setDefault(previous);
+            Locale.setDefault(Locale.Category.DISPLAY, display);
+            Locale.setDefault(Locale.Category.FORMAT, format);
+        }
+    }
+
+    private byte[] resource(String path) throws java.io.IOException {
+        try (InputStream stream = getClass().getResourceAsStream(path)) {
+            assertNotNull(stream, path);
+            return stream.readAllBytes();
+        }
     }
 }

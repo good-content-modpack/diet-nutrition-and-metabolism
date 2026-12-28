@@ -21,6 +21,7 @@ import java.util.stream.Collectors;
 @Mod.EventBusSubscriber(modid = SystemicSalienceMod.MOD_ID, value = Dist.CLIENT)
 public final class DietClientRosterGuard {
     private static final String INCOMPLETE = "incomplete";
+    private static final String MISMATCH = "complete mismatch";
     private static final SyncWindow WINDOW = new SyncWindow();
 
     private DietClientRosterGuard() {}
@@ -38,7 +39,7 @@ public final class DietClientRosterGuard {
         // Same-dimension respawns replace the local player without replacing the level.
         WINDOW.observe(level, player);
         if (player.tickCount % 20 != 0) return;
-        long now = level.getGameTime();
+        long now = player.tickCount; // The server can jump the client world's game time during initial sync.
         var suite = DietSuites.getSuite(level, "builtin");
         var tracker = DietBridge.tracker(player);
         var nativeGroups = DietGroups.getGroups(level);
@@ -68,8 +69,8 @@ public final class DietClientRosterGuard {
         if (current.isEmpty()) {
             WINDOW.clearProblem();
             DietAwardGuard.validateRoster(groups, suiteGroups);
-        } else if (WINDOW.expired(current, now, 40)) {
-            throw new IllegalStateException("Diet config error after native client sync: " + current);
+        } else {
+            WINDOW.checkMismatch(current, now);
         }
     }
 
@@ -89,6 +90,11 @@ public final class DietClientRosterGuard {
 
         void clearProblem() {
             problem = null;
+        }
+
+        void checkMismatch(String detail, long now) {
+            if (expired(MISMATCH, now, 40))
+                throw new IllegalStateException("Diet config error after native client sync: " + detail);
         }
 
         boolean expired(String problem, long now, long graceTicks) {

@@ -43,6 +43,28 @@ class DietClientRosterGuardTest {
     }
 
     @Test
+    void changingMismatchDetailCannotRestartTheTimeout() {
+        var window = new DietClientRosterGuard.SyncWindow();
+        window.checkMismatch("first wrong suite", 0);
+        window.checkMismatch("second wrong suite", 20);
+        var failure = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> window.checkMismatch("latest wrong suite", 40));
+        assertTrue(failure.getMessage().endsWith("latest wrong suite"));
+    }
+
+    @Test
+    void graceSamplesUseTheLocalPlayerClockNotServerWorldTime() throws java.io.IOException {
+        String source = java.nio.file.Files.readString(java.nio.file.Path.of(
+                "src/main/java/com/goodcontent/nutritionandmetabolism/client/DietClientRosterGuard.java"));
+        assertTrue(source.contains("long now = player.tickCount"));
+        assertFalse(source.contains("level.getGameTime()"));
+        var window = new DietClientRosterGuard.SyncWindow();
+        assertFalse(window.expired("incomplete", 0, 200));
+        assertFalse(window.expired("incomplete", 20, 200));
+        assertTrue(window.expired("incomplete", 200, 200));
+    }
+
+    @Test
     void completeButIncorrectRosterKeepsItsSeparateTimeout() {
         var window = new DietClientRosterGuard.SyncWindow();
         assertFalse(window.expired("wrong roster", 1_000, 40));

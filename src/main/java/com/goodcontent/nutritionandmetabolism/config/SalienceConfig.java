@@ -52,10 +52,9 @@ public final class SalienceConfig {
         catch (IllegalStateException ignored) { entries = DEFAULT_ALCOHOL_POTENCIES; }
         Map<String, Double> parsed = new LinkedHashMap<>();
         entries.forEach(entry -> {
+            if (!validAlcoholEntry(entry)) return;
             int split = entry.lastIndexOf('=');
-            if (split <= 0) return;
-            try { parsed.put(entry.substring(0, split), Double.parseDouble(entry.substring(split + 1))); }
-            catch (NumberFormatException ignored) { }
+            parsed.put(entry.substring(0, split), Double.parseDouble(entry.substring(split + 1)));
         });
         return Map.copyOf(parsed);
     }
@@ -64,13 +63,16 @@ public final class SalienceConfig {
         return builder.defineInRange(key, value, min, max);
     }
 
-    private static boolean validAlcoholEntry(Object value) {
+    static boolean validAlcoholEntry(Object value) {
         if (!(value instanceof String entry)) return false;
         int split = entry.lastIndexOf('=');
         if (split <= 0 || split == entry.length() - 1) return false;
+        String key = entry.substring(0, split);
+        var id = net.minecraft.resources.ResourceLocation.tryParse(key);
+        if (key.indexOf(':') <= 0 || id == null || id.getPath().isEmpty() || !id.toString().equals(key)) return false;
         try {
             double load = Double.parseDouble(entry.substring(split + 1));
-            return entry.substring(0, split).contains(":") && load > 0.0 && load <= 1.0;
+            return load > 0.0 && load <= 1.0;
         } catch (NumberFormatException ignored) {
             return false;
         }

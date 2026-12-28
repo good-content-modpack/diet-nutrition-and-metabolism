@@ -49,9 +49,12 @@ public final class SpiceEffects {
         var current = provider;
         return current == null ? 0 : current.resolveUnits(player, stack);
     }
-    public static double dietGain(double paidUnits) {
-        if (!Double.isFinite(paidUnits) || paidUnits < 0 || paidUnits > 10000)
+    private static void validatePaidUnits(double units) {
+        if (!Double.isFinite(units) || units < 0 || units > 10000)
             throw new IllegalArgumentException("Invalid paid Spice dose");
+    }
+    public static double dietGain(double paidUnits) {
+        validatePaidUnits(paidUnits);
         var current = provider;
         return current == null ? 0 : current.dietGain(paidUnits);
     }
@@ -64,8 +67,8 @@ public final class SpiceEffects {
         return current != null && current.isConsumption(source);
     }
     public static void applyCompletedUnits(Player player, double units) {
-        if (units <= 0) return;
-        if (!Double.isFinite(units) || units > 10000) throw new IllegalArgumentException("Invalid paid Spice dose");
+        validatePaidUnits(units);
+        if (units == 0) return;
         var current = provider;
         if (current != null) current.applyCompletedUnits(player, units);
     }

@@ -1,9 +1,44 @@
 package com.goodcontent.nutritionandmetabolism.compat;
 
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.*;
+
 /** Executed in separate actual-JVM classpaths, never mocked provider classes or source-string checks.
  * The present-provider run invokes the actual provider policy directly because standalone JVMs
  * have no Forge registration; native qualification checks provider-initiated registration. */
 public final class SpiceBridgeClassloadingTest {
+    @Test void actualProviderOptionalInStandaloneJvms(@TempDir Path output) throws Exception {
+        String absent = System.getProperty("salience.spiceAbsentClasspath");
+        String provider = System.getProperty("salience.spiceProvider");
+        assertNotNull(absent);
+        assertNotNull(provider);
+        assertTrue(Files.isRegularFile(Path.of(provider)));
+        for (String mode : new String[]{"absent", "present"}) {
+            String classpath = mode.equals("present") ? provider + File.pathSeparator + absent : absent;
+            Path log = output.resolve(mode + ".log");
+            var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                    "-Djava.io.tmpdir=" + output, "-cp", classpath, getClass().getName(), mode)
+                    .redirectErrorStream(true).redirectOutput(log.toFile()).start();
+            try {
+                assertTrue(process.waitFor(30, TimeUnit.SECONDS), "Spice classloading timeout: " + mode);
+                assertEquals(0, process.exitValue(), () -> read(log));
+                assertTrue(read(log).contains("SpiceBridgeClassloadingTest PASS " + mode));
+            } finally {
+                if (process.isAlive()) process.destroyForcibly().waitFor(10, TimeUnit.SECONDS);
+            }
+        }
+    }
+
+    private static String read(Path log) {
+        try { return Files.readString(log); }
+        catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
+    }
+
     public static void main(String[] args) throws Exception {
         if (args.length != 1) throw new IllegalArgumentException("absent or present");
         ClassLoader loader = SpiceBridgeClassloadingTest.class.getClassLoader();

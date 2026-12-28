@@ -19,7 +19,8 @@ class HeavyBlowWiringTest {
         String events = Files.readString(SOURCE.resolve("runtime/SalienceEvents.java"));
         String presentation = Files.readString(SOURCE.resolve("presentation/PresentationSnapshot.java"));
         assertTrue(presentation.contains("HeavyBlow.ready(nutrition.proteins(), prepared, state.heavyBlowCooldown,"));
-        assertTrue(presentation.contains("player.getAttackStrengthScale(0.5f), state.blackout)"));
+        assertTrue(presentation.contains("flags(nutrition, state, player.level().getGameTime(), player.getAttackStrengthScale(0.5f))"));
+        assertTrue(presentation.contains("now, state.lastAttackTick, strength, state.blackout)"));
         String attack = events.substring(events.indexOf("public static void onAttack("),
                 events.indexOf("public static void onMeleeDamage("));
         assertTrue(attack.contains("HeavyBlow.ready(proteins, SalienceConfig.SECOND, state.heavyBlowCooldown,"));
@@ -32,7 +33,8 @@ class HeavyBlowWiringTest {
         assertTrue(attack.contains("state.heavyBlowFeedback.attacked();"));
         String feedback = events.substring(events.indexOf("private static boolean updatePresentationFeedback("),
                 events.indexOf("private static void updateNutritionFalls("));
-        assertTrue(events.contains("updatePresentationFeedback(player, state, nutrition, presentation.flags())"));
+        assertTrue(events.contains("int flags = PresentationSnapshot.flags(player, nutrition, state);"));
+        assertTrue(events.contains("updatePresentationFeedback(player, state, nutrition, flags)"));
         assertTrue(feedback.contains("NutritionSnapshot nutrition, int flags"));
         assertTrue(feedback.contains("HeavyBlow.eligible(nutrition.proteins(), SalienceConfig.SECOND,"));
         assertTrue(feedback.contains("state.heavyBlowCooldown, player.level().getGameTime(), state.lastAttackTick, state.blackout)"));

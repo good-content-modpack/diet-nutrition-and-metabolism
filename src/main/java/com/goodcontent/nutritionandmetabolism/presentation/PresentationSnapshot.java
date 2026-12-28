@@ -10,13 +10,22 @@ import net.minecraft.server.level.ServerPlayer;
 public record PresentationSnapshot(int flags, int workSequence, int[] nutrientSeconds,
                                    float ordinary, float prepared, float feast) {
     public static PresentationSnapshot create(ServerPlayer player, NutritionSnapshot nutrition, MetabolicState state) {
-        double ordinary = SalienceConfig.FIRST;
+        // No shipped consumer displays a nutrient countdown. Keep its existing wire slots
+        // unavailable rather than predicting future player actions or doing speculative tick work.
+        return new PresentationSnapshot(flags(player, nutrition, state), 0, new int[]{-1, -1, -1, -1, -1},
+                (float) SalienceConfig.FIRST, (float) SalienceConfig.SECOND, (float) SalienceConfig.FOURTH);
+    }
+
+    public static int flags(ServerPlayer player, NutritionSnapshot nutrition, MetabolicState state) {
+        return flags(nutrition, state, player.level().getGameTime(), player.getAttackStrengthScale(0.5f));
+    }
+
+    static int flags(NutritionSnapshot nutrition, MetabolicState state, long now, float strength) {
         double prepared = SalienceConfig.SECOND;
         double feast = SalienceConfig.FOURTH;
         int flags = 0;
         if (HeavyBlow.ready(nutrition.proteins(), prepared, state.heavyBlowCooldown,
-                player.level().getGameTime(), state.lastAttackTick,
-                player.getAttackStrengthScale(0.5f), state.blackout)) flags |= PresentationFlags.IMPACT_READY;
+                now, state.lastAttackTick, strength, state.blackout)) flags |= PresentationFlags.IMPACT_READY;
         if (nutrition.grains() >= feast && state.enduranceReserveCooldown == 0) flags |= PresentationFlags.ENDURANCE_READY;
         if (state.enduranceReserveTicks > 0) flags |= PresentationFlags.ENDURANCE_ACTIVE;
         if (nutrition.dairy() >= feast && state.dairyCleanseCooldown == 0) flags |= PresentationFlags.RENEWAL_READY;
@@ -24,14 +33,6 @@ public record PresentationSnapshot(int flags, int workSequence, int[] nutrientSe
         if (state.blackout) flags |= PresentationFlags.CONTROL_BLACKOUT;
         if (nutrition.alcohol() > 0.30) flags |= PresentationFlags.CONTROL_IMPAIRED;
 
-        double[] values = {nutrition.proteins(), nutrition.fruits(), nutrition.grains(),
-                nutrition.vegetables(), nutrition.dairy()};
-        int[] estimates = new int[values.length];
-        AspectIdentity[] aspects = AspectIdentity.values();
-        for (int index = 0; index < values.length; index++) {
-            double floor = PresentationThresholds.activePerkFloor(aspects[index], values[index]);
-            estimates[index] = floor > 0 ? NutritionEstimates.nutrientSeconds(values[index], floor, nutrition.sugar()) : -1;
-        }
-        return new PresentationSnapshot(flags, 0, estimates, (float) ordinary, (float) prepared, (float) feast);
+        return flags;
     }
 }

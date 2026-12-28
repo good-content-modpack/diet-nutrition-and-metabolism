@@ -15,8 +15,6 @@ from pathlib import Path
 import tomllib
 
 import numpy as np
-import soundfile as sf
-from scipy.signal import butter, resample, sosfilt, sosfiltfilt
 
 RATE = 48_000
 ASPECTS = ("impact", "tempo", "work", "mobility", "endurance", "robustness", "renewal", "control")
@@ -38,6 +36,8 @@ class Foley:
 
     def get(self, name: str) -> np.ndarray:
         if name not in self.cache:
+            import soundfile as sf
+
             signal, rate = sf.read(self.source_root / f"{name}.wav", dtype="float64")
             if rate != RATE or signal.ndim != 1:
                 raise ValueError(f"{name} must be mono {RATE} Hz")
@@ -54,6 +54,8 @@ class Foley:
         if reverse:
             signal = signal[::-1]
         if speed != 1 and len(signal):
+            from scipy.signal import resample
+
             signal = resample(signal, max(1, int(len(signal) / speed)))
         signal = filtered(signal, low=low, high=high)
         return faded(signal, attack, release)
@@ -62,6 +64,8 @@ class Foley:
 def filtered(signal: np.ndarray, *, low: float | None, high: float | None) -> np.ndarray:
     if not len(signal):
         return signal
+    from scipy.signal import butter, sosfilt, sosfiltfilt
+
     filters = []
     if high:
         filters.append(butter(3, high, btype="highpass", fs=RATE, output="sos"))
@@ -90,8 +94,12 @@ def mix(duration: float, *layers: tuple[float, float, np.ndarray]) -> np.ndarray
         begin = max(0, int(offset * RATE))
         end = min(len(result), begin + len(signal))
         if end > begin:
-            result[begin:end] += gain * signal[:end - begin]
-    return master(with_room_decay(result, tail_seconds=1.0))
+            retained = signal[:end - begin]
+            if len(retained) < len(signal):
+                retained = faded(retained, 0, .035)
+                retained[-1] = 0
+            result[begin:end] += gain * retained
+    return with_room_decay(result, tail_seconds=1.0)
 
 
 def with_room_decay(dry: np.ndarray, *, tail_seconds: float) -> np.ndarray:
@@ -333,7 +341,7 @@ def contextual_variants(f: Foley, rendered: dict[str, np.ndarray]) -> dict[str, 
                             reverse=True, attack=.020, release=.085)),
         (.378, .40, f.shape("click_eighty", duration=.13, high=180, low=10_000,
                             release=.050)))
-    result["nutrition"]["tempo_broken"] = broken
+    result["nutrition"]["tempo_broken"] = master(broken)
     return result
 
 
@@ -347,6 +355,8 @@ def write_final(output: Path, variants: dict[str, dict[str, np.ndarray]]) -> Non
 
 def write_ogg(path: Path, signal: np.ndarray, identity: str) -> None:
     """Write Vorbis and canonicalize libsndfile's randomized Ogg stream serial."""
+    import soundfile as sf
+
     sf.write(path, signal, RATE, format="OGG", subtype="VORBIS")
     data = bytearray(path.read_bytes())
     serial = hashlib.sha256(identity.encode("utf-8")).digest()[:4]
@@ -406,10 +416,11 @@ def write_review(output: Path, rendered: dict[str, np.ndarray], *, title: str) -
                               f"<audio controls src='{html.escape(name)}.ogg'></audio></label>"
                               for name in names)
             cards.append(f"<section><h2>{html.escape(aspect.title())}</h2>{players}</section>")
-    (output / "review.html").write_text("<!doctype html><meta charset='utf-8'><title>Better Survival Physiology base A/B</title>"
+    escaped_title = html.escape(title)
+    (output / "review.html").write_text(f"<!doctype html><meta charset='utf-8'><title>{escaped_title}</title>"
         "<style>body{max-width:760px;margin:2rem auto;background:#16191d;color:#eee;font:16px sans-serif}"
         "section{border-bottom:1px solid #444;padding:.7rem}label{display:flex;align-items:center;gap:1rem;margin:.5rem}"
-        f"audio{{flex:1}}</style><h1>{html.escape(title)}</h1>"
+        f"audio{{flex:1}}</style><h1>{escaped_title}</h1>"
         "<p>Review at ordinary gameplay volume. Context variants come after base approval.</p>"
         + "".join(cards), encoding="utf-8")
     manifest = "\n".join(f"{hashlib.sha256((output / (name + '.ogg')).read_bytes()).hexdigest()}  {name}.ogg"
@@ -417,18 +428,23 @@ def write_review(output: Path, rendered: dict[str, np.ndarray], *, title: str) -
     (output / "SHA256SUMS").write_text(manifest + "\n", encoding="utf-8")
 
 
-def main() -> None:
+def parse_args(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--source-root", type=Path, default=Path("audio/sources"))
     parser.add_argument("--source-manifest", type=Path, default=Path("audio/SOURCES.toml"))
     parser.add_argument("--output", type=Path, default=Path("build/audio-review/base"))
-    parser.add_argument("--revisions", action="store_true",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--revisions", action="store_true",
                         help="render only the Impact, Endurance, and Control follow-up candidates")
-    parser.add_argument("--endurance-followup", action="store_true",
+    mode.add_argument("--endurance-followup", action="store_true",
                         help="render only the de-humanized Endurance follow-up candidates")
-    parser.add_argument("--final-output", type=Path,
-                        help="write approved RPG, nutrition, and ore contextual variants")
-    args = parser.parse_args()
+    mode.add_argument("--final-output", type=Path,
+                      help="write approved RPG, nutrition, and ore contextual variants")
+    return parser.parse_args(argv)
+
+
+def main() -> None:
+    args = parse_args()
     verify_sources(args.source_root, args.source_manifest)
     foley = Foley(args.source_root)
     rendered = candidates(foley)
@@ -447,7 +463,7 @@ def main() -> None:
     title = ("Better Survival Physiology — processed Endurance revisions" if args.endurance_followup
              else "Better Survival Physiology — full-band revisions" if args.revisions
              else "Better Survival Physiology — physical-foley base A/B")
-    write_review(args.output, rendered, title=title)
+    write_review(args.output, {name: master(signal) for name, signal in rendered.items()}, title=title)
 
 
 if __name__ == "__main__":

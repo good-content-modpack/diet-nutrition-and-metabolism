@@ -31,7 +31,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -69,8 +68,6 @@ public final class SalienceEvents {
     private static final UUID ALCOHOL_ATTACK_TIMING = UUID.fromString("fb8c17f4-59c7-4cb4-b6e9-c31316286787");
     private static final Map<UUID, ObservedUse> CONSUMPTION_STARTS = new HashMap<>();
     private static final Map<UUID, PendingMeal> PENDING_MEALS = new HashMap<>();
-    private static final Map<UUID, Map<MobEffect, EffectStamp>> FRUIT_EFFECT_STARTS = new HashMap<>();
-    private static final Map<UUID, PendingFruitEffects> PENDING_FRUIT_EFFECTS = new HashMap<>();
     private static final NutritionSnapshot.Group[] GROUPS = NutritionSnapshot.Group.values();
     private static final AspectIdentity[] NUTRIENT_ASPECTS = {
             AspectIdentity.POWER, AspectIdentity.MOTION, AspectIdentity.ENDURANCE,
@@ -89,15 +86,13 @@ public final class SalienceEvents {
         if (com.goodcontent.nutritionandmetabolism.api.BeverageProfiles.available())
             com.goodcontent.nutritionandmetabolism.api.BeverageProfiles.clearBlackout(state, nutrition.alcohol());
         else if (state.blackout && nutrition.alcohol() <= .85f) state.blackout = false;
-        PendingFruitEffects fruitEffects = PENDING_FRUIT_EFFECTS.get(player.getUUID());
-        if (fruitEffects != null && player.level().getGameTime() >= fruitEffects.dueTick()) {
-            tuneFruitEffects(player, fruitEffects.before());
-            PENDING_FRUIT_EFFECTS.remove(player.getUUID());
-        }
+        boolean anchored = MetabolicStateStore.ensureBlackoutAnchor(player);
         if (state.blackout) {
-            double dx = player.getX() - state.blackoutX;
-            double dz = player.getZ() - state.blackoutZ;
-            if (dx * dx + dz * dz > 0.01) player.teleportTo(state.blackoutX, player.getY(), state.blackoutZ);
+            if (anchored) {
+                double dx = player.getX() - state.blackoutX;
+                double dz = player.getZ() - state.blackoutZ;
+                if (dx * dx + dz * dz > 0.01) player.teleportTo(state.blackoutX, player.getY(), state.blackoutZ);
+            }
             player.setDeltaMovement(0.0, player.getDeltaMovement().y, 0.0);
             player.setSprinting(false);
         }
@@ -121,13 +116,13 @@ public final class SalienceEvents {
 
         PendingMeal pending = PENDING_MEALS.get(player.getUUID());
         if (pending != null && player.level().getGameTime() >= pending.dueTick()) {
-            finishMealFeedback(player, state, pending.start());
+            finishMealFeedback(player, state, pending.start(), false);
             PENDING_MEALS.remove(player.getUUID());
             nutrition = DietBridge.snapshot(player);
         }
 
-        PresentationSnapshot presentation = PresentationSnapshot.create(player, nutrition, state);
-        boolean presentationChanged = updatePresentationFeedback(player, state, nutrition, presentation.flags());
+        int flags = PresentationSnapshot.flags(player, nutrition, state);
+        boolean presentationChanged = updatePresentationFeedback(player, state, nutrition, flags);
 
         if (player.tickCount % 20 == 0) {
             DietBridge.drainUpperBand(player, SalienceConfig.FOURTH, nutrition.sugar());
@@ -150,14 +145,9 @@ public final class SalienceEvents {
     public static void onBreakSpeed(PlayerEvent.BreakSpeed event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         MetabolicState state = MetabolicStateStore.get(player);
-        if (state.blackout) { event.setNewSpeed(0.0f); return; }
         NutritionSnapshot nutrition = DietBridge.snapshot(player);
-        boolean correctTool = player.hasCorrectToolForDrops(event.getState());
-        double bonus = correctTool ? NutritionEffects.miningSpeed(nutrition.proteins(), nutrition.sugar()) : 0.0;
-        event.setNewSpeed((float) (event.getNewSpeed() * Math.max(0.05,
-                1.0 - 0.90 * MetabolicMath.alcoholImpairment(nutrition.alcohol(), nutrition.sugar()))));
-        if (correctTool) bonus += SpiceBridge.miningBonus(nutrition.spice(), MetabolicMath.amplification(nutrition.sugar()));
-        event.setNewSpeed((float) (event.getNewSpeed() * (1.0 + bonus)));
+        event.setNewSpeed(MiningSpeed.apply(event.getNewSpeed(), player.hasCorrectToolForDrops(event.getState()),
+                nutrition.proteins(), nutrition.sugar(), nutrition.spice(), nutrition.alcohol(), state.blackout));
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -171,12 +161,10 @@ public final class SalienceEvents {
     public static void onUseStart(LivingEntityUseItemEvent.Start event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         CONSUMPTION_STARTS.remove(player.getUUID());
-        FRUIT_EFFECT_STARTS.remove(player.getUUID());
         if (com.goodcontent.nutritionandmetabolism.compat.BeverageAvailability.manages(event.getItem())) return;
         ItemStack stack = event.getItem();
         if (com.goodcontent.nutritionandmetabolism.api.CulinaryNutritionApi.resolve(player, stack).isPresent()) {
-            if (MetabolicStateStore.get(player).blackout) { event.setCanceled(true); return; }
-            if (isFruitFood(stack)) FRUIT_EFFECT_STARTS.put(player.getUUID(), snapshotEffects(player));
+            if (MetabolicStateStore.get(player).blackout) event.setCanceled(true);
             return; // Culinary completion owner performs all intake and meal feedback.
         }
         if (stack.isEdible() || ConsumableProfiles.baseSugar(stack) > 0.0 || ConsumableProfiles.isAlcohol(stack)
@@ -186,7 +174,6 @@ public final class SalienceEvents {
             NutritionSnapshot before = DietBridge.snapshot(player);
             CONSUMPTION_STARTS.put(player.getUUID(), new ObservedUse(stack.copy(), new ConsumptionStart(
                     before, before.sugar(), before.alcohol(), stack.isEdible())));
-            if (isFruitFood(stack)) FRUIT_EFFECT_STARTS.put(player.getUUID(), snapshotEffects(player));
         }
     }
 
@@ -194,7 +181,6 @@ public final class SalienceEvents {
     public static void onUseStop(LivingEntityUseItemEvent.Stop event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             CONSUMPTION_STARTS.remove(player.getUUID());
-            FRUIT_EFFECT_STARTS.remove(player.getUUID());
         }
     }
 
@@ -212,11 +198,9 @@ public final class SalienceEvents {
                 && CONSUMPTION_STARTS.remove(owner, observed) ? observed.start() : null;
         if (player.isCreative() || player.isSpectator() || ItemStack.matches(stack, event.getResultStack())
                 || com.goodcontent.nutritionandmetabolism.api.BeverageProfiles.completedExternally(stack)) {
-            if (start != null) FRUIT_EFFECT_STARTS.remove(owner);
             return;
         }
         MetabolicState state = MetabolicStateStore.get(player);
-        if (start != null && isFruitFood(stack)) culinaryEffectsCompleted(player);
         double units = SpiceBridge.resolveUnits(player, stack);
         // The vanilla cake adapter emits one Finish per slice. Spice already portions its own dose.
         double fraction = stack.is(net.minecraft.world.item.Items.CAKE) ? 1.0 / 7 : 1;
@@ -230,7 +214,7 @@ public final class SalienceEvents {
             if (DietBridge.snapshot(player).alcohol() >= 1.0f) {
                 state.blackout = true;
                 state.blackoutX = player.getX(); state.blackoutY = player.getY(); state.blackoutZ = player.getZ();
-                activation(player, AspectIdentity.CONTROL, "Blackout");
+                alcoholBlackoutActivated(player);
             }
         }
         if (stack.is(net.minecraft.world.item.Items.MILK_BUCKET)) {
@@ -283,7 +267,7 @@ public final class SalienceEvents {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onMeleeDamage(LivingHurtEvent event) {
         if (!(event.getSource().getEntity() instanceof ServerPlayer player)
-                || event.getSource().getDirectEntity() != player) return;
+                || event.getSource().getDirectEntity() != player || !event.getSource().is(DamageTypes.PLAYER_ATTACK)) return;
         double proteins = DietBridge.snapshot(player).actual(NutritionSnapshot.Group.PROTEINS);
         MetabolicState state = MetabolicStateStore.get(player);
         if (state.nutritionSplash) return; // Splash already includes the originating strike's nutrition.
@@ -302,9 +286,12 @@ public final class SalienceEvents {
             try {
                 int cleaved = 0;
                 for (LivingEntity nearby : player.level().getEntitiesOfClass(LivingEntity.class,
-                        event.getEntity().getBoundingBox().inflate(2.5), entity -> entity != event.getEntity() && entity != player && entity.isAlive())) {
-                    nearby.hurt(player.damageSources().playerAttack(player), (float) (boosted * .35 * amp));
-                    if (++cleaved >= 2) break;
+                        event.getEntity().getBoundingBox().inflate(2.5), entity -> entity != event.getEntity()
+                                && entity != player && entity.isAlive() && entity.isAttackable() && !entity.isSpectator()
+                                && !player.isAlliedTo(entity) && !entity.isAlliedTo(player)
+                                && (!(entity instanceof net.minecraft.world.entity.OwnableEntity pet) || !player.getUUID().equals(pet.getOwnerUUID()))
+                                && (!(entity instanceof net.minecraft.world.entity.player.Player other) || player.canHarmPlayer(other)))) {
+                    if (nearby.hurt(player.damageSources().playerAttack(player), (float) (boosted * .35 * amp)) && ++cleaved >= 2) break;
                 }
             } finally {
                 state.nutritionSplash = false;
@@ -331,6 +318,7 @@ public final class SalienceEvents {
     @SubscribeEvent
     public static void onDimensionChange(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        MetabolicStateStore.ensureBlackoutAnchor(player);
         EpicFightCompat.register(player);
         SalienceNetwork.sync(player, DietBridge.snapshot(player), MetabolicStateStore.get(player));
     }
@@ -340,8 +328,6 @@ public final class SalienceEvents {
         if (!(event.getEntity() instanceof ServerPlayer replacement)) return;
         CONSUMPTION_STARTS.remove(replacement.getUUID());
         PENDING_MEALS.remove(replacement.getUUID());
-        FRUIT_EFFECT_STARTS.remove(replacement.getUUID());
-        PENDING_FRUIT_EFFECTS.remove(replacement.getUUID());
         if (event.isWasDeath()) MetabolicStateStore.reset(replacement);
         else MetabolicStateStore.copy(event.getOriginal(), replacement);
         EpicFightCompat.register(replacement);
@@ -355,8 +341,6 @@ public final class SalienceEvents {
         ColdSweatCompat.unload(player);
         CONSUMPTION_STARTS.remove(player.getUUID());
         PENDING_MEALS.remove(player.getUUID());
-        FRUIT_EFFECT_STARTS.remove(player.getUUID());
-        PENDING_FRUIT_EFFECTS.remove(player.getUUID());
     }
 
     private static void applyIdentityModifiers(ServerPlayer player, MetabolicState state, NutritionSnapshot nutrition) {
@@ -412,13 +396,13 @@ public final class SalienceEvents {
         if (edible && !completed && DietBridge.tracker(player).isPresent()) {
             NutritionThreadBoundary.onMealSettled(player, before, DietBridge.snapshot(player), ordinary());
         }
+        // One sync, even if a paid fraction is smaller than the feedback epsilon.
         finishMealFeedback(player, state,
-                new ConsumptionStart(before, sugarBefore, alcoholBefore, edible && completed));
-        // Tiny fractions must still reach the client, even below the feedback epsilon.
-        SalienceNetwork.sync(player, DietBridge.snapshot(player), state);
+                new ConsumptionStart(before, sugarBefore, alcoholBefore, edible && completed), true);
     }
 
-    private static void finishMealFeedback(ServerPlayer player, MetabolicState state, ConsumptionStart start) {
+    private static void finishMealFeedback(ServerPlayer player, MetabolicState state, ConsumptionStart start,
+                                           boolean committedPortion) {
         NutritionSnapshot current = DietBridge.snapshot(player);
         if (start.edible() && current.vegetables() >= SalienceConfig.SECOND && state.mealRecoveryCooldown == 0) {
             player.heal((float) (2.0 * MetabolicMath.amplification(current.sugar())));
@@ -448,8 +432,12 @@ public final class SalienceEvents {
         if (audibleAspect != null) playAspectSound(player, audibleAspect, .36f);
         boolean sugarChanged = current.sugar() > start.sugar() + .001;
         boolean alcoholChanged = current.alcohol() > start.alcohol() + .001;
-        if (changedMask == 0 && !sugarChanged && !alcoholChanged && current.spice() <= start.nutrition().spice()) return;
-        SalienceNetwork.sync(player, current, state);
+        if (mealSyncNeeded(committedPortion, changedMask != 0, sugarChanged, alcoholChanged,
+                current.spice() > start.nutrition().spice())) SalienceNetwork.sync(player, current, state);
+    }
+
+    static boolean mealSyncNeeded(boolean committedPortion, boolean nutrients, boolean sugar, boolean alcohol, boolean spice) {
+        return committedPortion || nutrients || sugar || alcohol || spice;
     }
 
     private static boolean updatePresentationFeedback(ServerPlayer player, MetabolicState state,
@@ -462,12 +450,10 @@ public final class SalienceEvents {
             activation(player, AspectIdentity.IMPACT, "Heavy Blow ready");
         }
         int previous = state.lastPresentationFlags;
+        if (previous >= 0 && PresentationFlags.has(flags, PresentationFlags.CONTROL_BLACKOUT))
+            alcoholBlackoutActivated(player);
         state.lastPresentationFlags = flags;
-        if (previous < 0) return true;
-        if (!PresentationFlags.has(previous, PresentationFlags.CONTROL_BLACKOUT)
-                && PresentationFlags.has(flags, PresentationFlags.CONTROL_BLACKOUT))
-            activation(player, AspectIdentity.CONTROL, "Blackout");
-        return previous != flags;
+        return BlackoutFeedback.presentationChanged(previous, flags);
     }
 
     private static void updateNutritionFalls(ServerPlayer player, MetabolicState state, NutritionSnapshot nutrition) {
@@ -504,7 +490,7 @@ public final class SalienceEvents {
 
     /** Feedback identity stays on the unchanged core sound bus; Water owns the transition. */
     public static void alcoholBlackoutActivated(ServerPlayer player) {
-        activation(player, AspectIdentity.CONTROL, "Blackout");
+        if (BlackoutFeedback.claim(MetabolicStateStore.get(player))) activation(player, AspectIdentity.CONTROL, "Blackout");
     }
 
     private static void metabolicDiscovery(ServerPlayer player, com.goodcontent.nutritionandmetabolism.api.event.MetabolicDiscoveryEvent.Kind kind, String detail) {
@@ -567,49 +553,8 @@ public final class SalienceEvents {
                                     boolean edible) {}
     private record ObservedUse(ItemStack input, ConsumptionStart start) {}
     private record PendingMeal(ConsumptionStart start, long dueTick) {}
-    private record EffectStamp(int duration, int amplifier) {}
-    private record PendingFruitEffects(Map<MobEffect, EffectStamp> before, long dueTick) {}
-
-    /** Schedules existing fruit caps only after the external owner commits a serving. */
-    public static void culinaryEffectsCompleted(ServerPlayer player) {
-        Map<MobEffect, EffectStamp> baseline = FRUIT_EFFECT_STARTS.remove(player.getUUID());
-        if (baseline != null) PENDING_FRUIT_EFFECTS.put(player.getUUID(),
-                new PendingFruitEffects(baseline, player.level().getGameTime() + 1));
-    }
-
-    private static boolean isFruitFood(ItemStack stack) {
-        ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
-        return id != null && "fruitsdelight".equals(id.getNamespace());
-    }
-
-    private static Map<MobEffect, EffectStamp> snapshotEffects(ServerPlayer player) {
-        Map<MobEffect, EffectStamp> result = new HashMap<>();
-        for (MobEffectInstance effect : player.getActiveEffects())
-            result.put(effect.getEffect(), new EffectStamp(effect.getDuration(), effect.getAmplifier()));
-        return result;
-    }
-
-    private static void tuneFruitEffects(ServerPlayer player, Map<MobEffect, EffectStamp> before) {
-        for (MobEffectInstance effect : new ArrayList<>(player.getActiveEffects())) {
-            ResourceLocation id = ForgeRegistries.MOB_EFFECTS.getKey(effect.getEffect());
-            if (id == null) continue;
-            EffectStamp old = before.get(effect.getEffect());
-            if (old != null && effect.getAmplifier() <= old.amplifier()
-                    && effect.getDuration() <= old.duration()) continue;
-            String name = id.toString();
-            if (name.equals("fruitsdelight:cycling") || name.equals("fruitsdelight:digesting")
-                    || name.equals("minecraft:health_boost")) {
-                player.removeEffect(effect.getEffect());
-                if (old != null) player.addEffect(new MobEffectInstance(effect.getEffect(), old.duration(), old.amplifier()));
-            } else if (id.getNamespace().equals("minecraft") && effect.getEffect().isBeneficial()
-                    && (effect.getAmplifier() > 0 || effect.getDuration() > 1200)) {
-                player.removeEffect(effect.getEffect());
-                int duration = old != null && old.amplifier() > 0 ? old.duration() : Math.min(1200, effect.getDuration());
-                int amplifier = old != null && old.amplifier() > 0 ? old.amplifier() : 0;
-                player.addEffect(new MobEffectInstance(effect.getEffect(), duration, amplifier));
-            }
-        }
-    }
+    /** The pinned Water binary still calls this; food effects now settle in the native application scope. */
+    @Deprecated public static void culinaryEffectsCompleted(ServerPlayer player) {}
 
     private static void updateSpiceHealth(ServerPlayer player, double spice) {
         AttributeInstance health = player.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH);
@@ -632,9 +577,6 @@ public final class SalienceEvents {
         Attribute attribute = ForgeRegistries.ATTRIBUTES.getValue(new ResourceLocation(id));
         if (attribute == null) return;
         AttributeInstance instance = player.getAttribute(attribute);
-        if (instance == null) return;
-        AttributeModifier existing = instance.getModifier(uuid);
-        if (existing != null) instance.removeModifier(existing);
-        if (amount != 0.0) instance.addTransientModifier(new AttributeModifier(uuid, name, amount, operation));
+        if (instance != null) TransientAttributeBonus.apply(instance, uuid, amount, operation, name);
     }
 }

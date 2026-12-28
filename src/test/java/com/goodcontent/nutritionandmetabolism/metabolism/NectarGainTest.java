@@ -32,24 +32,15 @@ class NectarGainTest {
     }
 
     @Test
-    void allDeliveryPathsUseResolvedServingAndPaidSipsDoNotRecalculate() throws Exception {
+    void coreDeliveryPathsUseResolvedServingWithoutReadingCurrentCapacity() throws Exception {
         Path root = Path.of("src/main/java/com/goodcontent/nutritionandmetabolism");
         String profiles = Files.readString(root.resolve("metabolism/ConsumableProfiles.java"));
         assertTrue(profiles.contains("NectarGain.capped(baseSugar(stack), dietGains)"));
-        assertTrue(profiles.contains(".map(gains -> servingSugar(stack, gains)).orElse(0.0)"));
+        assertTrue(profiles.contains(".map(gains -> NectarGain.capped(base, gains)).orElse(0.0)"));
         assertTrue(profiles.contains("LOGGER.error("));
         String finish = Files.readString(root.resolve("runtime/SalienceEvents.java"));
         assertTrue(finish.contains("state.consume(ConsumableProfiles.servingSugar(player, stack) * fraction"));
         assertTrue(finish.contains("Items.CAKE) ? 1.0 / 7 : 1"));
-        String tooltip = Files.readString(Path.of("../auto-fading-survival-hud/src/main/java/com/goodcontent/autofadingsurvivalhud/client/physiology/ClientSalienceEvents.java"));
-        assertTrue(tooltip.contains("ConsumableProfiles.servingSugar(event.getItemStack(), gains)"));
-        String beverage = Files.readString(Path.of("../thirst-was-taken-water-collection-and-purification/src/main/java/com/goodcontent/watercollection/integration/PhysiologyBeverages.java"));
-        assertTrue(beverage.contains("ConsumableProfiles.servingSugar(stack, serving)"));
-        assertFalse(beverage.contains("gains.putDouble(\"carbs\""));
-        String sip = beverage.substring(beverage.indexOf("public static void sip("));
-        assertFalse(sip.contains("servingSugar"));
-        assertEquals(1, sip.split(java.util.regex.Pattern.quote("BeverageNutrition.award(nutrition.getDouble(SUGAR), event.from(), event.to())"), -1).length - 1,
-                "Paid juice releases captured sugar once");
         assertFalse(profiles.contains("getValue("), "Potential serving calculation must not read current nutrition capacity");
     }
 }

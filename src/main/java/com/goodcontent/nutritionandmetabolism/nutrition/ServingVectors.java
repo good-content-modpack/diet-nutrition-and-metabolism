@@ -14,7 +14,8 @@ public final class ServingVectors {
         public CanonicalServing {
             if (gains == null) throw new IllegalArgumentException("Missing serving vector");
             gains.forEach((group, amount) -> {
-                if (!NativeDietRoster.GROUPS.contains(group) || amount == null || !Double.isFinite(amount) || amount < 0)
+                if (group == null || !NativeDietRoster.GROUPS.contains(group)
+                        || amount == null || !Double.isFinite(amount) || amount < 0)
                     throw new IllegalArgumentException("Invalid serving contribution: " + group);
             });
             gains = Map.copyOf(gains);

@@ -13,14 +13,18 @@ import com.momosoftworks.coldsweat.config.ConfigSettings;
 import com.momosoftworks.coldsweat.util.world.WorldHelper;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.AfterBatch;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.level.GameType;
@@ -35,7 +39,31 @@ public final class AmbientRateNativeGameTests {
     private record Reading(int tick, double world, double freeze, double burn, double body,
                            double rateInput, double rateOutput) {}
 
-    @GameTest(templateNamespace = SystemicSalienceMod.MOD_ID, template = "empty", timeoutTicks = 440)
+    private static final Map<ServerLevel, List<PlayerFixture>> ACTIVE = new IdentityHashMap<>();
+    private static final String DRIFT = "thermal_ambient_drift";
+    private static final String RAIN = "thermal_late_rain";
+
+    @AfterBatch(batch = DRIFT)
+    public static void closeDrift(ServerLevel level) { closeAbandonedPlayers(level); }
+
+    @AfterBatch(batch = RAIN)
+    public static void closeRain(ServerLevel level) { closeAbandonedPlayers(level); }
+
+    private static void closeAbandonedPlayers(ServerLevel level) {
+        var players = ACTIVE.remove(level);
+        if (players == null) return;
+        RuntimeException first = null;
+        for (var fixture : players) {
+            try { fixture.close(); }
+            catch (RuntimeException failure) {
+                if (first == null) first = failure;
+                else first.addSuppressed(failure);
+            }
+        }
+        if (first != null) throw first;
+    }
+
+    @GameTest(batch = DRIFT, templateNamespace = SystemicSalienceMod.MOD_ID, template = "empty", timeoutTicks = 440)
     public static void harmfulBiomeDriftIsSlowInBothDirections(GameTestHelper h) {
         h.getLevel().getServer().setDifficulty(Difficulty.NORMAL, true);
         List<PlayerFixture> players = new ArrayList<>();
@@ -85,7 +113,7 @@ public final class AmbientRateNativeGameTests {
         }
     }
 
-    @GameTest(templateNamespace = SystemicSalienceMod.MOD_ID, template = "empty", timeoutTicks = 230)
+    @GameTest(batch = RAIN, templateNamespace = SystemicSalienceMod.MOD_ID, template = "empty", timeoutTicks = 230)
     public static void lateRainWaterModifierKeepsFinalProbeLast(GameTestHelper h) {
         PlayerFixture fixture = new PlayerFixture(h, "thermal-rain", h.absolutePos(new BlockPos(0, 140, 0)),
                 "minecraft:snowy_plains");
@@ -183,24 +211,41 @@ public final class AmbientRateNativeGameTests {
         final ServerPlayer player;
         final Connection connection;
         final EmbeddedChannel channel;
+        private boolean closed;
         PlayerFixture(GameTestHelper h, String name, BlockPos pos, String biome) {
             var server = h.getLevel().getServer();
             player = new ServerPlayer(server, h.getLevel(), new GameProfile(UUID.randomUUID(), name));
             connection = new Connection(PacketFlow.SERVERBOUND);
             channel = new EmbeddedChannel(connection);
+            try {
+                ACTIVE.computeIfAbsent(h.getLevel(), unused -> new ArrayList<>()).add(this);
+                prepare(h, pos, biome);
+            } catch (RuntimeException | Error failure) {
+                try { close(); } catch (RuntimeException | Error cleanup) { if (failure != cleanup) failure.addSuppressed(cleanup); }
+                throw failure;
+            }
+        }
+        private void prepare(GameTestHelper h, BlockPos pos, String biome) {
+            var server = h.getLevel().getServer();
             // Cold Sweat samples a biome grid, not just the player's block. Tile
             // a bounded area with vanilla fillbiome; one giant command exceeds
             // the vanilla 32,768-block limit and smaller patches are flaky.
             int changed = 0;
-            for (int dx = -60; dx <= 60; dx += 41) for (int dz = -60; dz <= 60; dz += 41) {
+            // Pad the sampled +/-60 grid by one quart cell for BiomeManager's zoom.
+            for (int dx = -64; dx <= 64; dx += 41) for (int dz = -64; dz <= 64; dz += 41) {
                 var command = String.format(Locale.ROOT, "fillbiome %d %d %d %d %d %d %s",
                         pos.getX() + dx, pos.getY()-4, pos.getZ() + dz,
-                        pos.getX() + Math.min(60, dx+40), pos.getY()+4,
-                        pos.getZ() + Math.min(60, dz+40), biome);
+                        pos.getX() + Math.min(64, dx+40), pos.getY()+4,
+                        pos.getZ() + Math.min(64, dz+40), biome);
                 changed += server.getCommands().performPrefixedCommand(
                         server.createCommandSourceStack().withPermission(4), command);
             }
             h.assertTrue(changed > 0, "fixture biome commands changed no cells: " + biome);
+            for (int dx : new int[]{-60, 0, 60}) for (int dz : new int[]{-60, 0, 60}) {
+                var sample = pos.offset(dx, 0, dz);
+                h.assertTrue(h.getLevel().getBiome(sample).unwrapKey().map(key -> key.location().toString().equals(biome)).orElse(false),
+                        "Incorrect biome at fixture grid sample " + sample + "; expected " + biome);
+            }
             server.getPlayerList().placeNewPlayer(connection, player);
             server.getConnection().getConnections().add(connection);
             player.setGameMode(GameType.SURVIVAL);
@@ -210,10 +255,23 @@ public final class AmbientRateNativeGameTests {
             player.getFoodData().setSaturation(20);
         }
         @Override public void close() {
-            player.server.getConnection().getConnections().remove(connection);
-            if (player.server.getPlayerList().getPlayers().contains(player)) player.server.getPlayerList().remove(player);
-            player.discard();
-            channel.finishAndReleaseAll();
+            if (closed) return;
+            closed = true;
+            var active = ACTIVE.get(player.serverLevel());
+            if (active != null) {
+                active.remove(this);
+                if (active.isEmpty()) ACTIVE.remove(player.serverLevel());
+            }
+            try {
+                player.server.getConnection().getConnections().remove(connection);
+            } finally {
+                try {
+                    if (player.server.getPlayerList().getPlayers().contains(player)) player.server.getPlayerList().remove(player);
+                } finally {
+                    try { player.discard(); }
+                    finally { channel.finishAndReleaseAll(); }
+                }
+            }
         }
     }
 }

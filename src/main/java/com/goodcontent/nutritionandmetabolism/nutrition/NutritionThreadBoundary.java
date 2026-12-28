@@ -14,10 +14,7 @@ public final class NutritionThreadBoundary {
     public static void onAuthoritativeTick(ServerPlayer player, NutritionSnapshot nutrition, double ordinaryThreshold) {
         if (player.getFoodData().getFoodLevel() < 20 || !isNutritionLow(nutrition, ordinaryThreshold)) return;
         MetabolicState state = MetabolicStateStore.get(player);
-        if (state.nutritionThreadToken.isBlank()) {
-            state.nutritionThreadToken = player.getUUID() + ":nutrition:" + player.server.getTickCount();
-            state.nutritionWarningPublished = false;
-        }
+        openWarning(state, player.getUUID());
         if (!state.nutritionWarningPublished) {
             MinecraftForge.EVENT_BUS.post(new NutritionEpisodeEvent(
                     player, NutritionEpisodeEvent.Kind.WARNING, nutrition, nutrition, state.nutritionThreadToken));
@@ -31,13 +28,25 @@ public final class NutritionThreadBoundary {
                                      NutritionSnapshot after, double ordinaryThreshold) {
         if (!isQualifyingRecovery(before, after, ordinaryThreshold)) return;
         MetabolicState state = MetabolicStateStore.get(player);
-        String token = state.nutritionThreadToken;
-        if (token.isBlank()) return;
-        MinecraftForge.EVENT_BUS.post(new NutritionEpisodeEvent(
+        if (state.nutritionThreadToken.isBlank()) return;
+        String token = settleRecoveryToken(state);
+        MetabolicStateStore.save(player);
+        if (token != null) MinecraftForge.EVENT_BUS.post(new NutritionEpisodeEvent(
                 player, NutritionEpisodeEvent.Kind.RECOVERED, before, after, token));
+    }
+
+    static void openWarning(MetabolicState state, java.util.UUID player) {
+        if (!state.nutritionThreadToken.isBlank()) return;
+        state.nutritionThreadToken = player + ":nutrition:" + java.util.UUID.randomUUID();
+        state.nutritionWarningPublished = false;
+    }
+
+    static String settleRecoveryToken(MetabolicState state) {
+        String token = state.nutritionWarningPublished && !state.nutritionThreadToken.isBlank()
+                ? state.nutritionThreadToken : null;
         state.nutritionThreadToken = "";
         state.nutritionWarningPublished = false;
-        MetabolicStateStore.save(player);
+        return token;
     }
 
     public static boolean isNutritionLow(NutritionSnapshot nutrition, double ordinaryThreshold) {

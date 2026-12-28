@@ -14,13 +14,19 @@ final class ServingProviders<P, S, V> {
     }
     synchronized Optional<V> resolve(P player, S stack) {
         frozen = true;
-        V result = null;
+        BiFunction<P, S, Optional<V>> owner = null;
+        Optional<V> baseline = Optional.empty();
         for (var provider : providers.values()) {
-            var candidate = Objects.requireNonNull(provider.apply(player, stack));
+            var candidate = Objects.requireNonNull(provider.apply(null, stack));
             if (candidate.isEmpty()) continue;
-            if (result != null) throw new IllegalStateException("Overlapping serving providers");
-            result = candidate.get();
+            if (owner != null) throw new IllegalStateException("Overlapping serving providers");
+            owner = provider;
+            baseline = candidate;
         }
-        return Optional.ofNullable(result);
+        if (player == null || owner == null) return baseline;
+        // The Diet event has no player context. Player-specific adjustments can refine only
+        // the same stack owner; a missing adjustment falls back to its admitted baseline dose.
+        var defaultServing = baseline;
+        return Objects.requireNonNull(owner.apply(player, stack)).or(() -> defaultServing);
     }
 }

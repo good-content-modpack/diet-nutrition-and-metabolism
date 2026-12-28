@@ -1,4 +1,6 @@
 import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import javax.imageio.ImageIO;
 
@@ -28,7 +30,14 @@ public final class GenerateNutritionIcons {
 
     public static void main(String[] args) throws Exception {
         Path root = Path.of(args.length == 0 ? "." : args[0]);
-        BufferedImage source = ImageIO.read(root.resolve("art/reference/nutrition_readiness_concepts.png").toFile());
+        Path atlas = root.resolve("art/reference/nutrition_readiness_concepts.png");
+        BufferedImage source;
+        try {
+            source = ImageIO.read(atlas.toFile());
+        } catch (IOException unreadable) {
+            throw new IOException("Cannot read concept atlas: " + atlas, unreadable);
+        }
+        if (source == null) throw new IOException("Unsupported or invalid concept atlas image: " + atlas);
         if (source.getWidth() != 1536 || source.getHeight() != 1024) throw new IllegalStateException("expected 1536x1024 concept atlas");
         BufferedImage output = new BufferedImage(SIZE * 8, SIZE, BufferedImage.TYPE_INT_ARGB);
         for (int index = 0; index < 8; index++) {
@@ -44,7 +53,8 @@ public final class GenerateNutritionIcons {
             overlayGlyph(output, index);
         }
         Path target = root.resolve("src/main/resources/assets/nutrition_and_metabolism/textures/gui/nutrition_states.png");
-        ImageIO.write(output, "png", target.toFile());
+        Files.createDirectories(target.getParent());
+        if (!ImageIO.write(output, "png", target.toFile())) throw new IllegalStateException("PNG writer unavailable");
         System.out.println("wrote " + target);
     }
 

@@ -19,6 +19,14 @@ class NativePlacedDoseTest {
         assertThrows(IllegalArgumentException.class, () -> NativePlacedDose.perBite(Double.NaN, .25));
     }
 
+    @Test void invalidNativeFoodValuesCannotReachDiet() {
+        assertDoesNotThrow(() -> NativePlacedDose.requireFoodValues(0, 0));
+        assertThrows(IllegalArgumentException.class, () -> NativePlacedDose.requireFoodValues(-1, 1));
+        for (float invalid : new float[]{-1, Float.NaN, Float.NEGATIVE_INFINITY, Float.POSITIVE_INFINITY}) {
+            assertThrows(IllegalArgumentException.class, () -> NativePlacedDose.requireFoodValues(1, invalid));
+        }
+    }
+
     @Test void nativeActiveAndPlayerEligibilityArePreserved() {
         assertTrue(NativePlacedDose.eligible(true, false, false));
         assertFalse(NativePlacedDose.eligible(false, false, false));

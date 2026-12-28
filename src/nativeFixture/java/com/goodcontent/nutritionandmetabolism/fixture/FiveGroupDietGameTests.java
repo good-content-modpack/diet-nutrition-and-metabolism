@@ -195,7 +195,7 @@ public final class FiveGroupDietGameTests {
         var tracker = DietBridge.tracker(player).orElseThrow();
         tracker.setValue("fruits", .37f);
         var selected = new ArrayList<>(server.getPackRepository().getSelectedIds());
-        server.reloadResources(selected).thenRunAsync(() -> {
+        awaitReload(helper, server.reloadResources(selected), () -> {
             tracker.initSuite();
             verify(helper, player);
             near(helper, tracker.getValue("fruits"), .37, "Existing native player value survives group/suite reload");
@@ -204,9 +204,21 @@ public final class FiveGroupDietGameTests {
             helper.assertTrue(names(DietApi.getInstance().get(player, item(DietDerivedFixtureItems.DAIRY.toString()))).equals(Set.of("dairy")),
                     "Fresh native reload reclassifies dairy-only recipe");
             helper.succeed();
-        }, server).exceptionally(failure -> {
-            helper.fail("Native reload failed: " + failure);
-            return null;
+        });
+    }
+
+    private static void awaitReload(GameTestHelper helper, java.util.concurrent.CompletableFuture<Void> reload, Runnable assertions) {
+        helper.runAfterDelay(1, () -> {
+            if (!reload.isDone()) {
+                awaitReload(helper, reload, assertions);
+                return;
+            }
+            try { reload.join(); }
+            catch (java.util.concurrent.CompletionException | java.util.concurrent.CancellationException failure) {
+                helper.fail("Native reload failed: " + (failure.getCause() == null ? failure : failure.getCause()));
+                return;
+            }
+            assertions.run(); // Failures belong to the GameTest callback, not an abandoned future.
         });
     }
 

@@ -31,5 +31,5 @@ public final class ModSounds {
     public static SoundEvent get(AspectIdentity group) {
         return ASPECTS.get(group).get();
     }
-    public static SoundEvent brokenTempo() { return get(AspectIdentity.TEMPO); }
+    public static SoundEvent brokenTempo() { return BROKEN_TEMPO.get(); }
 }

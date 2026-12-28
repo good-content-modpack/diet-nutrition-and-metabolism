@@ -21,6 +21,11 @@ public final class NativePlacedDose {
                 perBite(wholeBase, fraction), nativePerBiteGains);
     }
 
+    public static void requireFoodValues(int hunger, float saturation) {
+        if (hunger < 0 || !Float.isFinite(saturation) || saturation < 0)
+            throw new IllegalArgumentException("Invalid native placed hunger/saturation");
+    }
+
     public static boolean eligible(boolean nativeDietActive, boolean creative, boolean spectator) {
         return nativeDietActive && !creative && !spectator;
     }

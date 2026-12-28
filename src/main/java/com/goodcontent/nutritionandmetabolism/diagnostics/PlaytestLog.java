@@ -53,7 +53,8 @@ public final class PlaytestLog {
     private final LongSupplier clock;
     private final String focusDimension, focusSubject, focusPos;
     private final boolean validFocus;
-    private final Map<String, Long> reasons = new LinkedHashMap<>();
+    private record ReasonKey(String category, String event, String reason) {}
+    private final Map<ReasonKey, Long> reasons = new LinkedHashMap<>();
     private double tokens = 20;
     private long refill, windowStart, attempted, emitted, suppressed, overflow;
     private long traceStart;
@@ -139,7 +140,7 @@ public final class PlaytestLog {
             if (!validFocus) {
                 if (!traceNotice) {
                     traceNotice = true;
-                    sink.write("status", "INFO", bounded(base("logging.trace", context, "disabled", "focus_required")));
+                    sink.write("status", "INFO", bounded(base("logging.trace", Context.common(), "disabled", "focus_required")));
                 }
                 return;
             }
@@ -149,13 +150,13 @@ public final class PlaytestLog {
             if (now - traceStart >= TRACE_WINDOW || traceRecords >= 1000) {
                 if (!traceNotice) {
                     traceNotice = true;
-                    sink.write("status", "INFO", bounded(base("logging.trace", context, "disabled", "trace_expired")));
+                    sink.write("status", "INFO", bounded(base("logging.trace", Context.common(), "disabled", "trace_expired")));
                 }
                 return;
             }
         }
         attempted++;
-        String key = code(category) + "." + code(event) + ":" + code(reason);
+        var key = new ReasonKey(code(category), code(event), code(reason));
         if (reasons.containsKey(key)) reasons.put(key, reasons.get(key) + 1);
         else if (reasons.size() < 256) reasons.put(key, 1L);
         else overflow++;
@@ -175,15 +176,21 @@ public final class PlaytestLog {
     }
     private void flush(String side, long now) {
         if (attempted > 0 && sink.enabled("summary", "DEBUG")) {
-            StringBuilder detail = new StringBuilder(fields("attempted", attempted, "emitted", emitted,
+            StringBuilder detail = new StringBuilder(base("logging.summary", new Context(side, "", -1, "", ""), "observed", "window"));
+            detail.append(fields("attempted", attempted, "emitted", emitted,
                 "suppressed", suppressed, "overflow", overflow, "keys", reasons.size()));
             int shown = 0; long other = 0;
-            for (Map.Entry<String, Long> entry : reasons.entrySet()) {
-                if (shown++ < 8) detail.append(fields("count." + entry.getKey(), entry.getValue()));
+            int tail = fields("other_reasons", Long.MAX_VALUE).length();
+            for (var entry : reasons.entrySet()) {
+                var key = entry.getKey();
+                String prefix = "count." + shown + ".";
+                String row = fields(prefix + "category", key.category(), prefix + "event", key.event(),
+                    prefix + "reason", key.reason(), prefix + "total", entry.getValue());
+                if (shown < 8 && detail.length() + row.length() + tail <= MAX_RECORD) { detail.append(row); shown++; }
                 else other += entry.getValue();
             }
             detail.append(fields("other_reasons", other));
-            sink.write("summary", "DEBUG", bounded(base("logging.summary", new Context(side, "", -1, "", ""), "observed", "window") + detail));
+            sink.write("summary", "DEBUG", bounded(detail.toString()));
         }
         attempted = emitted = suppressed = overflow = 0;
         reasons.clear(); windowStart = now;
@@ -236,7 +243,20 @@ public final class PlaytestLog {
         }
         return out.toString();
     }
-    private static String bounded(String value) { return value.length() <= MAX_RECORD ? value : value.substring(0, MAX_RECORD - 15) + " truncated=true"; }
+    private static String bounded(String value) {
+        if (value.length() <= MAX_RECORD) return value;
+        String marker = " truncated=true";
+        int end = 0;
+        boolean quoted = false, escape = false;
+        for (int i = 0; i <= MAX_RECORD - marker.length(); i++) {
+            char ch = value.charAt(i);
+            if (escape) { escape = false; continue; }
+            if (quoted && ch == '\\') { escape = true; continue; }
+            if (ch == '"') quoted = !quoted;
+            else if (ch == ' ' && !quoted) end = i;
+        }
+        return value.substring(0, end) + marker;
+    }
     private static boolean validPosition(String value) {
         String[] parts = value.split(",", -1);
         if (parts.length != 3) return false;

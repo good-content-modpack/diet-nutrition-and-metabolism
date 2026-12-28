@@ -26,7 +26,11 @@ public final class ConsumableProfiles {
 
     /** Tag eligibility and upper bound only; never use directly as a resolved serving award. */
     public static double baseSugar(ItemStack stack) {
-        if (plant(stack)) return com.goodcontent.nutritionandmetabolism.api.BeverageProfiles.plantSugar(stack);
+        if (plant(stack)) return ServingLookup.resolve(() -> {
+            double base = com.goodcontent.nutritionandmetabolism.api.BeverageProfiles.plantSugar(stack);
+            if (!Double.isFinite(base) || base < 0) throw new IllegalArgumentException("Invalid plant sugar dose");
+            return base;
+        }, failure -> report(stack, failure)).orElse(0.0);
         if (!stack.is(DIET_SUGARS)) return 0.0;
         if (stack.is(SUGAR_HIGH)) return 0.34;
         if (stack.is(SUGAR_MEDIUM)) return 0.22;
@@ -40,21 +44,23 @@ public final class ConsumableProfiles {
 
     /** Resolve potential gains, not remaining tracker capacity. Failed lookup never means pure Nectar. */
     public static Optional<Map<String, Double>> dietGains(Player player, ItemStack stack) {
-        if (plant(stack)) return Optional.of(com.goodcontent.nutritionandmetabolism.api.BeverageProfiles.plantGains(stack));
-        try {
+        return ServingLookup.resolve(() -> {
+            if (plant(stack)) return com.goodcontent.nutritionandmetabolism.api.BeverageProfiles.plantGains(stack);
             Map<String, Double> gains = new HashMap<>();
             DietApi.getInstance().get(player, stack).get()
                     .forEach((group, gain) -> gains.put(group.getName(), gain.doubleValue()));
-            return Optional.of(gains);
-        } catch (RuntimeException failure) {
-            LOGGER.error("Cannot resolve Diet serving gains for {}; Nectar withheld", BuiltInRegistries.ITEM.getKey(stack.getItem()), failure);
-            return Optional.empty();
-        }
+            return gains;
+        }, failure -> report(stack, failure));
     }
 
     public static double servingSugar(Player player, ItemStack stack) {
-        if (baseSugar(stack) == 0) return 0;
-        return dietGains(player, stack).map(gains -> servingSugar(stack, gains)).orElse(0.0);
+        double base = baseSugar(stack);
+        if (base == 0) return 0;
+        return dietGains(player, stack).map(gains -> NectarGain.capped(base, gains)).orElse(0.0);
+    }
+
+    private static void report(ItemStack stack, RuntimeException failure) {
+        LOGGER.error("Cannot resolve serving gains for {}; Nectar withheld", BuiltInRegistries.ITEM.getKey(stack.getItem()), failure);
     }
 
     public static double alcohol(ItemStack stack) {

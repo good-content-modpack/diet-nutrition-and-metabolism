@@ -24,6 +24,33 @@ final class NutritionPresentationTest {
         assertEquals(-1, NutritionEstimates.nutrientSeconds(.70, .40, 0.0));
     }
 
+    @Test void standaloneForecastFollowsNativeDecayedSugarAndFloatDrain() {
+        var state = new com.goodcontent.nutritionandmetabolism.metabolism.MetabolicState();
+        state.sugar = 1;
+        float nutrient = 1;
+        int elapsed = 0;
+        while (nutrient >= .80 && elapsed < 500) {
+            for (int j = 0; j < 20; j++) state.tickEffects();
+            nutrient = com.goodcontent.nutritionandmetabolism.nutrition.NutritionDrain.next(nutrient, .80, state.sugar);
+            elapsed++;
+        }
+        assertTrue(elapsed > 50 && elapsed < 500);
+        assertEquals(elapsed, NutritionEstimates.nutrientSeconds(1, .80, 1));
+    }
+
+    @Test void tickPathOnlyComputesFlags() throws Exception {
+        var state = new com.goodcontent.nutritionandmetabolism.metabolism.MetabolicState();
+        var n = new com.goodcontent.nutritionandmetabolism.nutrition.NutritionSnapshot(1, 0, 1, 0, 1, 0, 0, .4f);
+        int flags = PresentationSnapshot.flags(n, state, 100, 1);
+        assertTrue(PresentationFlags.has(flags, PresentationFlags.ENDURANCE_READY));
+        assertTrue(PresentationFlags.has(flags, PresentationFlags.CONTROL_IMPAIRED));
+        state.blackout = true;
+        assertTrue(PresentationFlags.has(PresentationSnapshot.flags(n, state, 100, 1), PresentationFlags.CONTROL_BLACKOUT));
+        var source = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/java/com/goodcontent/nutritionandmetabolism/runtime/SalienceEvents.java"));
+        assertTrue(source.contains("PresentationSnapshot.flags(player, nutrition, state)"));
+        assertTrue(!source.contains("PresentationSnapshot.create("));
+    }
+
     @Test
     void aspectOrderAndDietIdentitiesAreExact() {
         assertEquals(5, AspectIdentity.values().length);

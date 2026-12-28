@@ -54,6 +54,22 @@ public final class PlaytestLogContractTest {
         check(bounded.substring(bounded.indexOf("BC_PLAYTEST")).length() <= 2048, "record too long");
         check(bounded.contains("truncated=true"), "truncation not reported");
     }
+    @Test public void reasonTuplesAndWholeQuotedFieldsSurviveTheWireLimit() {
+        Capture sink = new Capture();
+        PlaytestLog log = new PlaytestLog("test_mod", sink, () -> 0L, new Properties());
+        log.event("a.b", "c", "server", "observed", "d", null);
+        log.event("a", "b.c", "server", "observed", "d", null);
+        log.event("a", "e".repeat(87), "server", "observed", "one", null);
+        log.event("a", "e".repeat(87), "server", "observed", "two", null);
+        log.reset("server");
+        String summary = sink.messages.get(4);
+        check(summary.contains("keys=4") && summary.contains("count.2.reason=one") && summary.contains("count.3.reason=two"), "reason collision");
+        log.event("a", "boundary", "server", "observed", "test", () -> PlaytestLog.fields("large", "big \\\" 🎣 ".repeat(1000)));
+        check(sink.messages.get(5).matches("[^\"]+ truncated=true") && !sink.messages.get(5).contains("large="), "open quote swallowed the marker");
+    }
+    private static boolean contextFree(String message) {
+        return !message.contains(" subject=") && !message.contains(" pos=") && !message.contains(" dimension=") && !message.contains(" tick=");
+    }
     @Test public void traceRequiresValidMatchingFocusAndExpiresWithoutRearming() {
         Capture sink = new Capture(); sink.trace = true;
         AtomicLong now = new AtomicLong();
@@ -62,6 +78,7 @@ public final class PlaytestLogContractTest {
         absent.trace("detail", "one", context, "observed", "focus", () -> { throw new AssertionError("absent focus evaluated"); });
         absent.trace("detail", "two", context, "observed", "focus", () -> "");
         check(sink.messages.size() == 1 && sink.messages.get(0).contains("focus_required"), "missing focus notice floods");
+        check(contextFree(sink.messages.get(0)), "invalid focus leaked context");
         Properties props = new Properties(); props.setProperty("bc.playtest.trace.test_mod.dimension", "minecraft:overworld");
         props.setProperty("bc.playtest.trace.test_mod.subject", context.subject());
         PlaytestLog focused = new PlaytestLog("test_mod", sink, now::get, props);
@@ -72,6 +89,7 @@ public final class PlaytestLogContractTest {
         check(sink.messages.get(sink.messages.size() - 1).startsWith("TRACE "), "focused trace absent");
         now.set(60_000_000_000L);
         focused.trace("detail", "expired", context, "observed", "focus", () -> { throw new AssertionError("expired trace evaluated"); });
+        check(contextFree(sink.messages.get(sink.messages.size() - 1)), "expired focus leaked context");
         focused.reset("server"); int after = sink.messages.size();
         focused.trace("detail", "still_expired", context, "observed", "focus", () -> { throw new AssertionError("trace rearmed"); });
         check(sink.messages.size() == after, "reset rearmed trace");

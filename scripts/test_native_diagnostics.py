@@ -4,7 +4,8 @@ from audit_native_diagnostics import check_native_texts
 
 class NativeDiagnosticsTest(unittest.TestCase):
     def setUp(self):
-        self.complete = 'All 44 required tests passed\n44 GAME TESTS COMPLETE'
+        header = '[01Jan2026 00:00:00.000] [Server thread/INFO] [net.minecraft.gametest.framework.GameTestServer/]: '
+        self.complete = header + '========= 44 GAME TESTS COMPLETE ====\n' + header + 'All 44 required tests passed :)'
         self.application = ('[24Oct2026 22:04:51.077] [modloading-worker-0/DEBUG] [mixin/]: '
                             'Mixing thirst.AddLootTableModifierMixin from cross_mod_fixes.mixins.json '
                             'into dev.ghen.thirst.foundation.common.loot.AddLootTableModifier')
@@ -24,13 +25,16 @@ class NativeDiagnosticsTest(unittest.TestCase):
     def test_error_fatal_and_mixin_failure_in_either_log(self):
         for cause in ['/ERROR]', '/FATAL]', '[ERROR]', '[FATAL]', 'Mixin apply failed']:
             for in_latest in [True, False]:
-                with self.subTest(cause=cause, in_latest=in_latest), self.assertRaises(AssertionError):
-                    check_native_texts(self.complete + (cause if in_latest else ''), '' if in_latest else cause, 44)
+                with self.subTest(cause=cause, in_latest=in_latest), self.assertRaisesRegex(AssertionError, 'failed operations'):
+                    check_native_texts(self.complete + ('\n' + cause if in_latest else ''),
+                                       self.application + ('' if in_latest else '\n' + cause), 44)
 
     def test_completion_count_is_not_a_verdict(self):
         for text in ['', 'All 44 required tests passed', '44 GAME TESTS COMPLETE', self.complete]:
             with self.subTest(text=text), self.assertRaises(AssertionError):
-                check_native_texts(text, '', 43)
+                check_native_texts(text, self.application, 43)
+        with self.assertRaisesRegex(AssertionError, 'exact required native completion'):
+            check_native_texts(self.complete.replace('44 GAME', '144 GAME'), self.application, 44)
 
     def test_reviewed_probe_is_not_blanket_severity_rejection(self):
         check_native_texts(self.complete, self.application + '\n[main/DEBUG] Failed to load resource META-INF/jarjar/metadata.json', 44)
@@ -48,6 +52,15 @@ class NativeDiagnosticsTest(unittest.TestCase):
                 check_native_texts(self.complete, debug, 44)
         with self.assertRaisesRegex(AssertionError, 'application witness'):
             check_native_texts(self.complete + '\n' + self.application, '[main/DEBUG] native setup', 44)
+
+    def test_thermal_evidence_is_separate_and_rejects_info_only(self):
+        thermal = self.complete.replace('44', '2')
+        actual_debug = '[01Jan2026 00:00:00.000] [main/DEBUG] [forge/]: thermal setup'
+        check_native_texts(thermal, actual_debug, 2, thermal=True)
+        with self.assertRaisesRegex(AssertionError, 'thermal DEBUG evidence'):
+            check_native_texts(thermal, actual_debug.replace('/DEBUG]', '/INFO]'), 2, thermal=True)
+        with self.assertRaisesRegex(AssertionError, 'application witness'):
+            check_native_texts(thermal, actual_debug, 2)
 
     def test_missing_actual_debug_evidence_rejected(self):
         with self.assertRaisesRegex(AssertionError, 'DEBUG evidence'):

@@ -31,6 +31,23 @@ def sourcePaidProviders = providers.gradleProperty('sourcePaidProviders').orElse
 def thermalProbe = providers.gradleProperty('thermalProbe').orElse('false').get().toBoolean()
 if (thermalProbe && !sourcePaidProviders)
     throw new GradleException('The isolated thermal GameTest requires -PsourcePaidProviders=true to exclude Water runtime')
+
+def binding = { propertyName ->
+    def path = providers.gradleProperty(propertyName).orNull
+    if (path == null || path.isBlank()) throw new GradleException("Bind explicit provider input via -P${propertyName}=...")
+    file(path)
+}
+def typedWaterClasses = binding('typedWaterCompileClasses')
+def typedSpiceClasses = binding('typedSpiceCompileClasses')
+def sourceOutputs = { File compiled ->
+    if (compiled.name != 'main' || compiled.parentFile.name != 'java' || compiled.parentFile.parentFile.name != 'classes')
+        throw new GradleException("Source-native profile requires the provider's own build/classes/java/main: ${compiled}")
+    def build = compiled.parentFile.parentFile.parentFile
+    def resources = new File(build, 'resources/main')
+    if (!new File(resources, 'META-INF/mods.toml').isFile() || !compiled.isDirectory())
+        throw new GradleException("Missing source-native resources/classes for ${compiled}")
+    [classes: compiled, refmaps: new File(build, 'tmp/compileJava'), resources: resources]
+}
 sourceSets {
     nativeFixture {
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
@@ -46,15 +63,15 @@ sourceSets {
     if (sourcePaidProviders) {
         paidWaterSource {
             java.srcDirs = []; resources.srcDirs = []
-            output.classesDirs.setFrom files('../thirst-was-taken-water-collection-and-purification/build/classes/java/main',
-                    '../thirst-was-taken-water-collection-and-purification/build/tmp/compileJava')
-            output.resourcesDir = file('../thirst-was-taken-water-collection-and-purification/build/resources/main')
+            def owned = sourceOutputs(typedWaterClasses)
+            output.classesDirs.setFrom files(owned.classes, owned.refmaps)
+            output.resourcesDir = owned.resources
         }
         paidSpiceSource {
             java.srcDirs = []; resources.srcDirs = []
-            output.classesDirs.setFrom files('../farmers-delight-and-dynamic-trees-spices-sauces-and-seasoning/build/classes/java/main',
-                    '../farmers-delight-and-dynamic-trees-spices-sauces-and-seasoning/build/tmp/compileJava')
-            output.resourcesDir = file('../farmers-delight-and-dynamic-trees-spices-sauces-and-seasoning/build/resources/main')
+            def owned = sourceOutputs(typedSpiceClasses)
+            output.classesDirs.setFrom files(owned.classes, owned.refmaps)
+            output.resourcesDir = owned.resources
         }
     }
 }
@@ -62,11 +79,6 @@ if (sourcePaidProviders) {
     ['PaidWaterSource', 'PaidSpiceSource'].each { name ->
         tasks.named("compile${name}Java").configure { enabled = false }
         tasks.named("process${name}Resources").configure { enabled = false }
-    }
-    ['thirst-was-taken-water-collection-and-purification', 'farmers-delight-and-dynamic-trees-spices-sauces-and-seasoning'].each { repo ->
-        if (!file("../${repo}/build/resources/main/META-INF/mods.toml").isFile()
-                || !file("../${repo}/build/classes/java/main").isDirectory())
-            throw new GradleException("Missing compiled source mod outputs for ${repo}")
     }
 }
 
@@ -153,51 +165,34 @@ if (beverageOverride == null && stagedProviders == null)
 def beverageInput = file(beverageOverride != null ? beverageOverride :
         new File(stagedProviders, 'thirst-was-taken-water-collection-and-purification-1.1.0.jar'))
 if (!beverageInput.isFile()) throw new GradleException("Stage the beverage provider first: ${beverageInput}")
-def beverageBytes = beverageInput.bytes
-def beverageHash = java.security.MessageDigest.getInstance('SHA-256').digest(beverageBytes).encodeHex().toString()
-// Outside buildDir: canonical `clean verifyFull` must not remove the already-resolved provider.
-def beverageDirectory = file(".gradle/beverage-provider/${beverageHash}")
-def beverageSnapshot = new File(beverageDirectory, "thirst-was-taken-water-collection-and-purification-${beverageHash}.jar")
-if (!beverageSnapshot.isFile()) {
-    beverageDirectory.mkdirs()
-    java.nio.file.Files.write(beverageSnapshot.toPath(), beverageBytes)
-} else if (!java.util.Arrays.equals(beverageSnapshot.bytes, beverageBytes)) {
-    throw new GradleException("Corrupted immutable beverage snapshot: ${beverageSnapshot}")
+def immutableProvider = { File artifact, String directory, String identity ->
+    // Outside buildDir: `clean` cannot remove an already admitted provider.
+    def root = file(directory)
+    def sha = providers.exec {
+        commandLine 'python3', '-B', file('gradle/immutable-provider.py'), artifact, root, identity
+    }.standardOutput.asText.get().trim()
+    if (!(sha ==~ /[0-9a-f]{64}/)) throw new GradleException("Invalid provider digest: ${identity}")
+    [sha: sha, directory: new File(root, sha)]
 }
+def beveragePinned = immutableProvider(beverageInput, '.gradle/beverage-provider', 'thirst-was-taken-water-collection-and-purification')
+def beverageHash = beveragePinned.sha
+def beverageDirectory = beveragePinned.directory
 def beverageDependency = "goodcontent.beverage.local:thirst-was-taken-water-collection-and-purification:${beverageHash}"
 
 // Compilation of the optional Spice integration uses a content-addressed, separately
 // source-tested provider; its JAR is NOT shipped inside physiology or copied to the pack.
 // The canonical Water runtime remains the existing legacy binary above. New Water
 // classes are an explicit compile-only snapshot, never a covert provider rollout.
-def spicyOverride = providers.gradleProperty('spicyFarmersProviderJar').orNull
-def typedWaterOverride = providers.gradleProperty('typedWaterCompileClasses').orNull
-def typedSpiceOverride = providers.gradleProperty('typedSpiceCompileClasses').orNull
-if (spicyOverride == null || spicyOverride.isBlank())
-    throw new GradleException('Bind source-tested Spice provider via -PspicyFarmersProviderJar=...')
-if (typedWaterOverride == null || typedWaterOverride.isBlank())
-    throw new GradleException('Bind actual nonshipping Water API classes via -PtypedWaterCompileClasses=...')
-if (typedSpiceOverride == null || typedSpiceOverride.isBlank())
-    throw new GradleException('Bind actual nonshipping Spice placed-event classes via -PtypedSpiceCompileClasses=...')
-def spicyInput = file(spicyOverride)
-def typedWaterClasses = file(typedWaterOverride)
-def typedSpiceClasses = file(typedSpiceOverride)
+def spicyInput = binding('spicyFarmersProviderJar')
 if (!spicyInput.isFile() || !typedWaterClasses.isDirectory()
         || !new File(typedWaterClasses, 'com/goodcontent/watercollection/PlantDrinks.class').isFile()
         || !new File(typedWaterClasses, 'com/goodcontent/watercollection/api/BeverageEvents.class').isFile()
         || !typedSpiceClasses.isDirectory()
         || !new File(typedSpiceClasses, 'com/goodcontent/spicesandseasoning/api/event/NativePlacedServingEvent.class').isFile())
     throw new GradleException('Missing explicit real Spice JAR or typed Water/Spice compile-only class snapshot')
-def spicyBytes = spicyInput.bytes
-def spicyHash = java.security.MessageDigest.getInstance('SHA-256').digest(spicyBytes).encodeHex().toString()
-def spicyDirectory = file(".gradle/spice-provider/${spicyHash}")
-def spicySnapshot = new File(spicyDirectory, "farmers-delight-and-dynamic-trees-spices-sauces-and-seasoning-${spicyHash}.jar")
-if (!spicySnapshot.isFile()) {
-    spicyDirectory.mkdirs()
-    java.nio.file.Files.write(spicySnapshot.toPath(), spicyBytes)
-} else if (!java.util.Arrays.equals(spicySnapshot.bytes, spicyBytes)) {
-    throw new GradleException("Corrupted immutable Spice snapshot: ${spicySnapshot}")
-}
+def spicyPinned = immutableProvider(spicyInput, '.gradle/spice-provider', 'farmers-delight-and-dynamic-trees-spices-sauces-and-seasoning')
+def spicyHash = spicyPinned.sha
+def spicyDirectory = spicyPinned.directory
 def spicyDependency = "goodcontent.spice.local:farmers-delight-and-dynamic-trees-spices-sauces-and-seasoning:${spicyHash}"
 
 repositories {
@@ -219,7 +214,10 @@ repositories {
 }
 
 // Raw pinned native bytecode is a declared test input, never a retained audit dump.
-configurations { nativeEpicFight; nativeDiet; nativeColdSweat }
+configurations {
+    nativeEpicFight; nativeDiet; nativeColdSweat
+    spiceUnitProvider { transitive = false }
+}
 def epicFight = 'curse.maven:epic-fight-mod-405076:10509594'
 
 dependencies {
@@ -239,15 +237,20 @@ dependencies {
     // Explicitly bind test providers; only the nonshipping fixture runtime gets Spice.
     testCompileOnly fg.deobf(spicyDependency)
     testRuntimeOnly fg.deobf(spicyDependency)
+    spiceUnitProvider fg.deobf(spicyDependency)
     // Pure paid-beverage tests travel with Water; the remaining cross-domain
     // Spice numeric witness binds its source-built Water helper at test scope only.
     testCompileOnly files(typedWaterClasses)
     testRuntimeOnly files(typedWaterClasses)
-    nativeFixtureCompileOnly fg.deobf(spicyDependency)
-    nativeFixtureCompileOnly fg.deobf(beverageDependency)
-    nativeFixtureCompileOnly files(typedWaterClasses)
-    nativeFixtureCompileOnly files(typedSpiceClasses)
-    if (!sourcePaidProviders) nativeFixtureRuntimeOnly fg.deobf(spicyDependency)
+    if (sourcePaidProviders) {
+        // Compile against the exact class directories mounted by this source profile, never binary fallbacks.
+        nativeFixtureCompileOnly files(sourceSets.paidWaterSource.output.classesDirs, sourceSets.paidSpiceSource.output.classesDirs)
+    } else {
+        nativeFixtureCompileOnly fg.deobf(spicyDependency)
+        nativeFixtureCompileOnly fg.deobf(beverageDependency)
+        nativeFixtureCompileOnly files(typedWaterClasses, typedSpiceClasses)
+        nativeFixtureRuntimeOnly fg.deobf(spicyDependency)
+    }
 
     // Exact core native-provider fixture dependencies; no unrelated optional integrations.
     nativeFixtureCompileOnly fg.deobf('curse.maven:curios-api-309927:6418456')
@@ -303,10 +306,28 @@ tasks.named('compileJava', JavaCompile).configure {
     outputs.file(layout.buildDirectory.file('tmp/compileJava/compileJava-refmap.json'))
 }
 
-test {
-    useJUnitPlatform()
-    inputs.files(configurations.nativeEpicFight, configurations.nativeDiet, configurations.nativeColdSweat)
+def hudTooltipSource = providers.gradleProperty('hudTooltipSource').map { file(it) }
+tasks.register('verifyHudNectarSourceContract', Test) {
+    description = 'Runs the opt-in source-only tooltip check against an explicitly bound HUD source.'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform { includeTags 'hud-source-contract' }
+    inputs.files(hudTooltipSource)
     doFirst {
+        def source = hudTooltipSource.orNull
+        if (source == null || !source.isFile()) throw new GradleException('Bind -PhudTooltipSource to the maintained HUD Java source')
+        systemProperty 'salience.hudTooltipSource', source.absolutePath
+    }
+}
+test {
+    useJUnitPlatform { excludeTags 'hud-source-contract' }
+    inputs.files(configurations.nativeEpicFight, configurations.nativeDiet, configurations.nativeColdSweat,
+            configurations.spiceUnitProvider)
+    doFirst {
+        def spiceJar = configurations.spiceUnitProvider.singleFile
+        if (!classpath.contains(spiceJar)) throw new GradleException('Expected exact Spice unit provider on test runtime')
+        systemProperty 'salience.spiceProvider', spiceJar.absolutePath
+        systemProperty 'salience.spiceAbsentClasspath', classpath.minus(files(spiceJar)).asPath
         systemProperty 'salience.nativeEpicFight', configurations.nativeEpicFight.singleFile.absolutePath
         systemProperty 'salience.nativeDiet', configurations.nativeDiet.singleFile.absolutePath
         systemProperty 'salience.nativeColdSweat', configurations.nativeColdSweat.singleFile.absolutePath
@@ -316,11 +337,15 @@ test {
 tasks.register('verifyFast') {
     group = 'verification'
     description = 'Runs deterministic unit and resource checks.'
-    dependsOn tasks.named('check'), tasks.named('verifyNativeDiagnosticsRegression')
+    dependsOn tasks.named('check'), tasks.named('verifyNativeDiagnosticsRegression'), tasks.named('verifyRuntimeRefmapRegression')
+    if (hudTooltipSource.isPresent()) dependsOn tasks.named('verifyHudNectarSourceContract')
 }
 
 tasks.register('verifyNativeDiagnosticsRegression', Exec) {
     commandLine 'python3', '-B', '-m', 'unittest', 'discover', '-s', 'scripts', '-p', 'test_native_*.py'
+}
+tasks.register('verifyRuntimeRefmapRegression', Exec) {
+    commandLine 'python3', '-B', '-m', 'unittest', 'discover', '-s', 'scripts', '-p', 'test_runtime_refmap.py'
 }
 
 tasks.register('verifyFull') {
@@ -329,7 +354,16 @@ tasks.register('verifyFull') {
     dependsOn tasks.named('verifyFast'), tasks.named('stageRuntimeJar'), tasks.named('verifyNativeBeverages')
 }
 
+def allocateThermalAttempt = tasks.register('allocateThermalAttempt') {
+    doLast {
+        if (thermalRunDirectory.canonicalFile != thermalRunDirectory.absoluteFile)
+            throw new GradleException("Thermal attempt must not follow symlinks: ${thermalRunDirectory}")
+        java.nio.file.Files.createDirectories(thermalRunDirectory.parentFile.toPath())
+        java.nio.file.Files.createDirectory(thermalRunDirectory.toPath())
+    }
+}
 tasks.register('prepareThermalProbe', Copy) {
+    dependsOn allocateThermalAttempt
     from('src/nativeFixture/resources/gameteststructures') { into 'gameteststructures' }
     from 'src/nativeFixture/server.properties'
     from 'src/thermalFixture/eula.txt'
@@ -351,6 +385,14 @@ tasks.matching { it.name.startsWith('prepareRunGameTestServer') }.configureEach 
     if (thermalProbe) dependsOn tasks.named('prepareThermalProbe'), tasks.named('thermalFixtureClasses')
     else dependsOn tasks.named('prepareNativeBeverages'), tasks.named('nativeFixtureClasses')
 }
+if (thermalProbe) tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    dependsOn tasks.named('prepareThermalProbe')
+    doFirst {
+        def actual = file(minecraft.runs.getByName('gameTestServer').workingDirectory).canonicalFile
+        if (actual != thermalRunDirectory.absoluteFile || !actual.isDirectory() || ['world', 'logs'].any { new File(actual, it).exists() })
+            throw new GradleException("Thermal probe refuses a non-fresh Forge working directory: ${actual}")
+    }
+}
 tasks.register('verifyNativeBeverages') {
     group = 'verification'
     description = 'Runs the nonshipping Forge beverage/Diet/metabolism integration fixture.'
@@ -364,25 +406,56 @@ tasks.register('verifyNativeBeverages') {
     }
 }
 
-if (sourcePaidProviders) {
-    tasks.named('compileNativeFixtureJava', JavaCompile).configure {
-        // The old compile-only provider JAR is not a v4 source API; actual source
-        // classes must win when compiling assertions against captured compositions.
-        classpath = files(typedSpiceClasses, typedWaterClasses) + classpath
+tasks.register('verifyThermalProbe') {
+    group = 'verification'
+    description = 'Runs only the isolated ambient-rate fixtures and their separate evidence gate.'
+    dependsOn tasks.named('runGameTestServer')
+    doLast {
+        exec {
+            commandLine 'python3', '-B', 'scripts/audit_native_diagnostics.py', '2',
+                    new File(thermalRunDirectory, 'logs/latest.log'), new File(thermalRunDirectory, 'logs/debug.log'), '--thermal'
+        }
     }
 }
+gradle.taskGraph.whenReady { graph ->
+    if (thermalProbe && (graph.hasTask(tasks.named('verifyNativeBeverages').get()) || graph.hasTask(tasks.named('verifyFull').get())))
+        throw new GradleException('Thermal probe is a separate fixture; use verifyThermalProbe, not verifyNativeBeverages or verifyFull')
+    if (!thermalProbe && graph.hasTask(tasks.named('verifyThermalProbe').get()))
+        throw new GradleException('verifyThermalProbe requires -PthermalProbe=true -PsourcePaidProviders=true')
+}
 
+def compiledRefmap = layout.buildDirectory.file('tmp/compileJava/compileJava-refmap.json')
+def runtimeArchive = layout.buildDirectory.file('reobfJar/output.jar')
 tasks.named('jar', Jar).configure {
+    destinationDirectory.set(layout.buildDirectory.dir('intermediate-jars'))
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from(compiledRefmap) { rename { 'nutrition_and_metabolism.refmap.json' } }
     finalizedBy 'reobfJar'
 }
 
-tasks.register('stageRuntimeJar', Copy) {
-    group = 'build'
-    description = 'Stages the reobfuscated runtime jar using the canonical release filename.'
+def verifyRuntimeRefmap = tasks.register('verifyRuntimeRefmap', Exec) {
     dependsOn tasks.named('reobfJar')
-    from layout.buildDirectory.file('reobfJar/output.jar')
-    into layout.buildDirectory.dir('libs')
-    rename { "${project.base.archivesName.get()}-${project.version}.jar" }
+    inputs.files(runtimeArchive, compiledRefmap, file('scripts/check_runtime_refmap.py'))
+    commandLine 'python3', '-B', 'scripts/check_runtime_refmap.py', runtimeArchive.get().asFile, compiledRefmap.get().asFile
+}
+tasks.register('stageRuntimeJar') {
+    group = 'build'
+    description = 'Stages the verified reobfuscated runtime jar using the canonical release filename.'
+    dependsOn verifyRuntimeRefmap
+    inputs.file(runtimeArchive)
+    def destination = layout.buildDirectory.file("libs/${project.base.archivesName.get()}-${project.version}.jar")
+    outputs.file(destination)
+    doLast {
+        def target = destination.get().asFile.toPath()
+        java.nio.file.Files.createDirectories(target.parent)
+        def scratch = java.nio.file.Files.createTempFile(target.parent, '.physiology-runtime-', '.part')
+        try {
+            java.nio.file.Files.copy(runtimeArchive.get().asFile.toPath(), scratch, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            java.nio.file.Files.move(scratch, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            java.nio.file.Files.deleteIfExists(scratch)
+        }
+    }
 }
 
 tasks.named('assemble').configure {
@@ -394,4 +467,11 @@ publishing {
     repositories { maven { url = uri("${project.projectDir}/repo") } }
 }
 
+ext.nativeFixtureRemapTaskType = net.minecraftforge.gradle.userdev.tasks.RenameJarSrg2Mcp
+ext.nativeFixtureNamedMappings = layout.file(providers.provider {
+    def coordinate = net.minecraftforge.gradle.mcp.MCPRepo.getMappingDep(minecraft.mappingChannel.get(), minecraft.mappingVersion.get())
+    def names = net.minecraftforge.gradle.common.util.MavenArtifactDownloader.generate(project, coordinate, false)
+    if (names == null || !names.isFile()) throw new GradleException("Missing fixture mappings: ${coordinate}")
+    names
+})
 apply from: 'gradle/native-compat-providers.gradle'

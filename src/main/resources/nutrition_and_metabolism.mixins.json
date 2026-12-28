@@ -7,6 +7,7 @@
   "refmap": "nutrition_and_metabolism.refmap.json",
   "mixins": [
     "MobEffectInstanceAccessor",
+    "FruitFoodEffectMixin",
     "DietDecayMixin",
     "DietGroupLoaderMixin",
     "DietApplyGuardMixin",

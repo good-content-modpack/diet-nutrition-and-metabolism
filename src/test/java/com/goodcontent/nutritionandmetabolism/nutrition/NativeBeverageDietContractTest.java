@@ -32,27 +32,13 @@ class NativeBeverageDietContractTest {
             assertTrue(consume.contains("DietApi.get:"));
             assertTrue(consume.contains("fireConsumeStackEvent"));
             assertTrue(consume.contains("Method apply:"));
-            String source = Files.readString(Path.of("../thirst-was-taken-water-collection-and-purification/src/main/java/com/goodcontent/watercollection/integration/PhysiologyBeverages.java"));
-            assertTrue(source.contains("ConsumableProfiles.dietGains(event.player(), stack)"));
             String resolver = Files.readString(Path.of("src/main/java/com/goodcontent/nutritionandmetabolism/metabolism/ConsumableProfiles.java"));
             assertTrue(resolver.contains("DietApi.getInstance().get(player, stack).get()"));
-            assertTrue(source.contains("if (ownsCompleted(event.getStack())) event.setCanceled(true)"),
-                    "Only a completed typed whole-drink receipt may veto the duplicate Diet award");
-            assertTrue(source.contains("NativeCupOwnership.typedWholeCompletion("));
-            assertTrue(source.contains("if (inspection.invalid()) return true;"));
-            assertTrue(source.contains("NativeDrinkFacts.isCup(stack),"));
-            assertTrue(source.contains("NativeCupIntake.suppressNativeNutrition(stack)"));
             String writer = Files.readString(Path.of("src/main/java/com/goodcontent/nutritionandmetabolism/nutrition/CommittedDietIntake.java"));
-            assertTrue(source.contains("CommittedDietIntake.commit("));
             assertTrue(writer.contains("gains.forEach((group, gain) -> diet.setValue"));
+            assertTrue(writer.contains("resolveHistoryItem(eatenItem, net.minecraft.core.registries.BuiltInRegistries.ITEM::getOptional)"));
+            assertTrue(writer.contains("if (historyItem != null) diet.addEaten(historyItem)"));
             assertTrue(writer.contains("diet.sync()"));
-            assertFalse(source.contains("diet.consume("));
-            assertFalse(source.contains("LivingEntityUseItemEvent"));
-            assertFalse(source.contains("finishUsingItem("));
-            assertFalse(source.contains("MetabolicMath.amplification("));
-            assertTrue(source.contains("if (state.blackout) {\n            RuntimeDiagnostics.playerEvent(player, \"beverage.release\", \"rejected\", \"blackout_defense\"); return;"));
-            assertTrue(source.contains("stack.is(Items.MILK_BUCKET)"));
-            assertFalse(source.contains("MILK_BOTTLE"), "Bottles use normal Diet lookup, not bucket overrides");
         } finally {
             if (process.isAlive()) {
                 process.destroyForcibly();

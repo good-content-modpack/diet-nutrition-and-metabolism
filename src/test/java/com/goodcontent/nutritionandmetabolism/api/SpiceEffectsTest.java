@@ -16,6 +16,13 @@ import java.util.function.Predicate;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SpiceEffectsTest {
+    @Test void paidDoseValidationPrecedesTheZeroNoOp() {
+        for (double bad : new double[]{-.001, Double.NEGATIVE_INFINITY, Double.NaN, 10000.1}) {
+            assertThrows(IllegalArgumentException.class, () -> SpiceEffects.dietGain(bad));
+            assertThrows(IllegalArgumentException.class, () -> SpiceEffects.applyCompletedUnits(null, bad));
+        }
+        assertDoesNotThrow(() -> SpiceEffects.applyCompletedUnits(null, 0));
+    }
     @Test void pendingOwnersDeliverOnceEvenWhenWaterRegistersBeforeSpice() {
         ResourceLocation water = new ResourceLocation("water_collection", "profile");
         ResourceLocation cooking = new ResourceLocation("better_cooking", "food");

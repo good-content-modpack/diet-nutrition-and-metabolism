@@ -31,6 +31,9 @@ final class ServingVectorsTest {
     }
 
     @Test void obsoleteKeysAndInvalidAmountsNeverReachTheCanonicalTracker() {
+        var nullGroup = new java.util.HashMap<String, Double>();
+        nullGroup.put(null, .1);
+        assertThrows(IllegalArgumentException.class, () -> new ServingVectors.CanonicalServing(nullGroup));
         for (String id : new String[]{"carbs", "sugar", "sugars", "spice", "alcohol"})
             assertThrows(IllegalArgumentException.class, () -> new ServingVectors.CanonicalServing(Map.of(id, .1)));
         for (double invalid : new double[]{-1, Double.NaN, Double.POSITIVE_INFINITY}) {

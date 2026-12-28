@@ -33,6 +33,8 @@ public final class AmbientRateSeam {
     private static final int MAX_DIAGNOSTICS = 32;
     private static final Set<String> REPORTED = new HashSet<>();
     private static final Map<ServerPlayer, Frame> FRAMES = new WeakHashMap<>();
+    private static final Map<ServerPlayer, WorldProbe> WORLD_REPAIR = new WeakHashMap<>();
+    private static final Set<ServerPlayer> RATE_REPAIR = Collections.newSetFromMap(new WeakHashMap<>());
 
     private AmbientRateSeam() {}
     /** Call from the mod entrypoint only when Cold Sweat is loaded; never from the MOD bus. */
@@ -136,8 +138,9 @@ public final class AmbientRateSeam {
     private static int verifiedLocals(ServerPlayer player) {
         return verifiedWorldLayout(Temperature.getModifiers(player, Temperature.Trait.WORLD));
     }
-    private static int verifiedWorldLayout(List<TempModifier> list) {
-        if (list.isEmpty() || list.size() > 70) return -1;
+    private record ProbePrefix(int index, int locals) {}
+    private static ProbePrefix verifiedPrefix(List<TempModifier> list) {
+        if (list.isEmpty() || list.size() > 70) return null;
         int index = 0;
         boolean biome = false, block = false;
         while (index < list.size() && ambient(list.get(index))) {
@@ -145,40 +148,60 @@ public final class AmbientRateSeam {
             index++;
         }
         if (!biome || index >= list.size() || !(list.get(index) instanceof WorldProbe first)
-                || first.stage() != 0) return -1;
+                || first.stage() != 0) return null;
         int locals = first.locals();
         index++;
-        if (locals < 1 || locals > 32) return -1;
+        if (locals < 1 || locals > 32) return null;
         for (int stage = 1; stage <= locals; stage++) {
-            if (index >= list.size() || !local(list.get(index))) return -1;
+            if (index >= list.size() || !local(list.get(index))) return null;
             block |= list.get(index++).getClass() == BlockTempModifier.class;
             if (index >= list.size() || !(list.get(index) instanceof WorldProbe probe)
-                    || probe.stage() != stage || probe.locals() != locals) return -1;
+                    || probe.stage() != stage || probe.locals() != locals) return null;
             index++;
         }
+        return block ? new ProbePrefix(index, locals) : null;
+    }
+
+    private static int verifiedWorldLayout(List<TempModifier> list) {
+        ProbePrefix prefix = verifiedPrefix(list);
+        if (prefix == null) return -1;
+        int index = prefix.index();
+        int locals = prefix.locals();
         // Cold Sweat appends WaterTempModifier at runtime when rain starts (or the
         // player enters water). Our final probe is moved after it, so its WORLD
         // contribution is included in the final value without treating it as biome.
-        if (index < list.size() - 1 && list.get(index) instanceof WaterTempModifier) index++;
-        return block && index == list.size() - 1 && list.get(index) instanceof WorldProbe finalProbe
+        if (index < list.size() - 1 && exactWater(list.get(index).getClass())) index++;
+        return index == list.size() - 1 && list.get(index) instanceof WorldProbe finalProbe
                 && finalProbe.stage() == locals + 1 && finalProbe.locals() == locals ? locals : -1;
     }
 
+    static boolean exactWater(Class<?> type) { return type == WaterTempModifier.class; }
+
     private static void keepWorldProbeLast(ServerPlayer player) {
         List<TempModifier> world = Temperature.getModifiers(player, Temperature.Trait.WORLD);
-        if (world.size() < 2 || !(world.get(world.size() - 1) instanceof WaterTempModifier)
-                || !(world.get(world.size() - 2) instanceof WorldProbe finalProbe)
-                || verifiedWorldLayout(world.subList(0, world.size() - 1)) < 0) return;
-        // Only this known native late addition is allowed. Keep the same probe
-        // instance/NBT and every other modifier in its existing order.
-        Temperature.removeModifiers(player, Temperature.Trait.WORLD, modifier -> modifier == finalProbe);
-        // Cold Sweat mutates the shared Placement.LAST singleton with
-        // noDuplicates(SAME_CLASS) for rain; use an independent placement so
-        // our other WorldProbe instances cannot veto re-insertion.
-        boolean added = Temperature.addModifier(player, finalProbe, Temperature.Trait.WORLD,
+        if (verifiedWorldLayout(world) >= 0) {
+            WORLD_REPAIR.remove(player);
+            return;
+        }
+        if (world.size() >= 2 && exactWater(world.get(world.size() - 1).getClass())
+                && world.get(world.size() - 2) instanceof WorldProbe misplaced
+                && verifiedWorldLayout(world.subList(0, world.size() - 1)) >= 0) {
+            // Only the exact native late addition is allowed. Retain the owned probe on failed re-add.
+            WORLD_REPAIR.put(player, misplaced);
+            Temperature.removeModifiers(player, Temperature.Trait.WORLD, modifier -> modifier == misplaced);
+            world = Temperature.getModifiers(player, Temperature.Trait.WORLD);
+        }
+        WorldProbe probe = WORLD_REPAIR.get(player);
+        if (probe == null) return;
+        ProbePrefix prefix = verifiedPrefix(world);
+        if (prefix == null || prefix.locals() != probe.locals()) return;
+        int index = prefix.index();
+        if (index < world.size() && exactWater(world.get(index).getClass())) index++;
+        if (index != world.size()) return; // No unknown suffix, duplicate, or mismatched provider modifications.
+        boolean added = Temperature.addModifier(player, probe, Temperature.Trait.WORLD,
                 Placement.of(Mode.ADD_AFTER, Order.LAST, modifier -> true));
-        if (verifiedLocals(player) < 0) diagnose("rain WORLD probe could not be restored last (added=" + added + "): "
-                + signature(Temperature.getModifiers(player, Temperature.Trait.WORLD)));
+        if (verifiedLocals(player) >= 0) WORLD_REPAIR.remove(player);
+        else diagnose("rain WORLD probe could not be restored last (added=" + added + "): " + signature(world));
     }
 
     private static void record(ServerPlayer player, int stage, int locals, double value) {
@@ -188,23 +211,25 @@ public final class AmbientRateSeam {
     }
 
     /** Probes retain only current-tick values, never a damage/exposure counter. */
-    private static final class Frame {
+    static final class Frame {
         int tick = -1, seen = -1, locals;
         double ambient, previous;
-        boolean safe, complete;
+        boolean safe, complete, rejected;
         void reset(int currentTick) {
-            tick = currentTick; seen = -1; locals = 0; safe = false; complete = false;
+            tick = currentTick; seen = -1; locals = 0; safe = false; complete = false; rejected = false;
         }
         void accept(int stage, int expected, double value) {
-            if (complete || !Double.isFinite(value) || expected < 1 || expected > 32) { safe = false; return; }
+            if (rejected) return;
+            if (complete || !Double.isFinite(value) || expected < 1 || expected > 32) { reject(); return; }
             if (stage == 0) {
-                if (seen != -1) { safe = false; return; }
+                if (seen != -1) { reject(); return; }
                 locals = expected; seen = 0; safe = true; ambient = previous = value;
             } else if (safe && expected == locals && stage == seen + 1 && stage <= expected + 1) {
                 if (stage == expected + 1) complete = true;
                 seen = stage; previous = value;
-            } else safe = false;
+            } else reject();
         }
+        private void reject() { safe = false; rejected = true; }
     }
 
     public static final class WorldProbe extends TempModifier {
@@ -266,16 +291,22 @@ public final class AmbientRateSeam {
             own = rate;
             ownCount++;
         }
-        if (ownCount > 1 || own != null && rates.get(rates.size() - 1) != own) {
-            // A repeated native gather or new insulation may reorder/duplicate us.
-            // Remove only our modifiers, preserving all native modifiers' order.
-            Temperature.removeModifiers(player, Temperature.Trait.RATE, AmbientRateModifier.class);
-            Temperature.addModifier(player, new AmbientRateModifier(), Temperature.Trait.RATE,
-                    Placement.of(Mode.ADD_AFTER, Order.LAST, modifier -> true));
+        if (ownCount == 1 && rates.get(rates.size() - 1) == own) {
+            RATE_REPAIR.remove(player);
+            return;
         }
+        if (ownCount > 0) RATE_REPAIR.add(player);
+        if (!RATE_REPAIR.contains(player) || verifiedLocals(player) < 0) return;
+        // Reorder only our modifier, never edit native insulation. Remember rejected replacements.
+        if (ownCount > 0) Temperature.removeModifiers(player, Temperature.Trait.RATE, AmbientRateModifier.class);
+        if (Temperature.getModifiers(player, Temperature.Trait.RATE).stream().anyMatch(AmbientRateModifier.class::isInstance)) return;
+        if (Temperature.addModifier(player, new AmbientRateModifier(), Temperature.Trait.RATE,
+                Placement.of(Mode.ADD_AFTER, Order.LAST, modifier -> true))) RATE_REPAIR.remove(player);
     }
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) FRAMES.remove(player);
+        if (event.getEntity() instanceof ServerPlayer player) {
+            FRAMES.remove(player); WORLD_REPAIR.remove(player); RATE_REPAIR.remove(player);
+        }
     }
     @SubscribeEvent public static void changedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) FRAMES.remove(player);

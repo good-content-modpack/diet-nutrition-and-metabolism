@@ -8,7 +8,6 @@ from pathlib import Path
 import shutil
 
 import numpy as np
-import soundfile as sf
 from PIL import Image
 
 RATE = 48_000
@@ -81,9 +80,12 @@ def main() -> None:
         sound_dir = args.resource_root / "assets" / args.namespace / "sounds" / "aspect"
         sound_dir.mkdir(parents=True, exist_ok=True)
         if args.audio_from:
-            for name in ASPECTS:
+            names = (*ASPECTS, "tempo_broken") if args.namespace == "nutrition_and_metabolism" else ASPECTS
+            for name in names:
                 shutil.copyfile(args.audio_from / f"{name}.ogg", sound_dir / f"{name}.ogg")
         else:
+            import soundfile as sf
+
             for name, signal in motifs().items():
                 sf.write(sound_dir / f"{name}.ogg", signal, RATE, format="OGG", subtype="VORBIS")
 

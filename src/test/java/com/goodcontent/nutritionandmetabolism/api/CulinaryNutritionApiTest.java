@@ -24,6 +24,18 @@ class CulinaryNutritionApiTest {
         providers.register("b", (p, s) -> Optional.of(2));
         assertThrows(IllegalStateException.class, () -> providers.resolve(null, "food"));
     }
+    @Test void stackOwnsAdmissionAndOnlyItsProviderCanAdjustThePlayerDose() {
+        var providers = new ServingProviders<Object, String, Integer>();
+        providers.register("stack owner", (player, stack) -> stack.startsWith("managed")
+                ? (player == null || !stack.endsWith("unavailable") ? Optional.of(player == null ? 1 : 2) : Optional.empty())
+                : Optional.empty());
+        providers.register("bad late claim", (player, stack) -> player == null ? Optional.empty() : Optional.of(999));
+        assertTrue(providers.resolve(null, "ordinary").isEmpty());
+        assertTrue(providers.resolve(new Object(), "ordinary").isEmpty());
+        assertEquals(1, providers.resolve(null, "managed").orElseThrow());
+        assertEquals(2, providers.resolve(new Object(), "managed").orElseThrow());
+        assertEquals(1, providers.resolve(new Object(), "managed unavailable").orElseThrow());
+    }
     @Test void resolvedProvenanceAndQualityAreNotRescaledOrMergedWithTags() {
         var base = new HashMap<>(Map.of("grains", .08)); // already canonical and divided by paid yield
         var adjusted = new HashMap<>(Map.of("grains", .104)); // Superb exactly once
@@ -51,6 +63,8 @@ class CulinaryNutritionApiTest {
         assertFalse(commit.contains("DietApi.getInstance")); // no fallback/tag credit after provenance
         assertFalse(commit.contains("SpiceBridge.resolveUnits")); // no preview masquerades as paid dose
         assertTrue(api.contains("complete(ServerPlayer player, ItemStack stack, double paidSpiceUnits)"));
+        assertEquals(2, api.split(java.util.regex.Pattern.quote("if (!eligible(player)) return false;"), -1).length - 1);
+        assertTrue(api.indexOf("requireFoodValues(nativeHunger, nativeSaturation)") < api.indexOf("DietApi.getInstance"));
     }
     @Test void paidPortionRejectsInvalidDoseBeforeTrackerMutation() {
         var serving = new ServingVectors.CanonicalServing(Map.of("grains", .12));
