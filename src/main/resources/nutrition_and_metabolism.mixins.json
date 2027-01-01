@@ -13,6 +13,8 @@
     "DietApplyGuardMixin",
     "NativeLunchBagFinishMixin",
     "PlayerExhaustionMixin",
+    "PaidRecoveryMixin",
+    "RecoveryEffectMixin",
     "ThirstExhaustionMixin"
   ],
   "client": [

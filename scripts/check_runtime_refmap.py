@@ -13,7 +13,16 @@ LEVEL = 'Lnet/minecraft/world/level/Level;'
 STACK = 'Lnet/minecraft/world/item/ItemStack;'
 EFFECT = 'Lnet/minecraft/world/effect/MobEffectInstance;'
 FOOD = 'Lnet/minecraft/world/food/FoodData;'
+RULES = 'Lnet/minecraft/world/level/GameRules;'
+KEY = '(Lnet/minecraft/world/level/GameRules$Key;)Z'
+MOB_EFFECT = 'Lnet/minecraft/world/effect/MobEffect;'
+ENTITY = 'Lnet/minecraft/world/entity/Entity;'
 REQUIRED = {
+    'PaidRecoveryMixin': {'tick': FOOD + 'm_38710_(Lnet/minecraft/world/entity/player/Player;)V',
+                          RULES + 'getBoolean' + KEY: RULES + 'm_46207_' + KEY},
+    'RecoveryEffectMixin': {'applyEffectTick': MOB_EFFECT + f'm_6742_({LIVING}I)V',
+                            'applyInstantenousEffect': MOB_EFFECT + f'm_19461_({ENTITY}{ENTITY}{LIVING}ID)V',
+                            LIVING + 'heal(F)V': LIVING + 'm_5634_(F)V'},
     'MobEffectInstanceAccessor': {'duration': 'f_19503_:I', 'amplifier': 'f_19504_:I'},
     'PlayerExhaustionMixin': {'causeFoodExhaustion': 'Lnet/minecraft/world/entity/player/Player;m_36399_(F)V',
                               FOOD + 'addExhaustion(F)V': FOOD + 'm_38703_(F)V'},

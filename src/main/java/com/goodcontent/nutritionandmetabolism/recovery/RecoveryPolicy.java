@@ -2,9 +2,9 @@ package com.goodcontent.nutritionandmetabolism.recovery;
 
 import java.util.Objects;
 
-/** Pure paid recovery accounting. Not registered with Minecraft yet.
+/** Pure paid recovery accounting. PaidHealthGate owns the optional native integration.
  *
- * Planning never debits anything. A future native adapter must first establish admission
+ * Planning never debits anything. The native adapter must first establish admission
  * (in particular, reject Death's Door maim-mending), carry out only the authorized native
  * changes, and settle their OBSERVED gains. Canceled or clamped HP is not a saturation cost.
  * This model does not grant respawn privileges, identify heal sources, dispatch events,

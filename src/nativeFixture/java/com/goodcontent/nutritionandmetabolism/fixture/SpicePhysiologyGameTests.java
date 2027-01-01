@@ -272,6 +272,56 @@ public final class SpicePhysiologyGameTests {
         }
     }
 
+    @net.minecraftforge.fml.common.Mod.EventBusSubscriber(modid = SystemicSalienceMod.MOD_ID,
+            bus = net.minecraftforge.fml.common.Mod.EventBusSubscriber.Bus.MOD)
+    @PrefixGameTestTemplate(false)
+    public static final class PaidWrites {
+        @SubscribeEvent public static void register(net.minecraftforge.event.RegisterGameTestsEvent event) {
+            if (net.minecraftforge.fml.ModList.get().isLoaded("deaths_door")) event.register(PaidWrites.class);
+        }
+        @GameTest(templateNamespace = SystemicSalienceMod.MOD_ID, template = "empty")
+        public static void realHealingBuysFoodThenOnlyRealizedHealth(GameTestHelper h) {
+            Fixture f = new Fixture(h);
+            f.guard(() -> {
+                f.join();
+                var p = f.player;
+                var food = p.getFoodData();
+                float max = p.getMaxHealth();
+                p.setHealth(max - 4);
+                food.setFoodLevel(18);
+                food.setSaturation(8);
+                p.heal(3);
+                h.assertTrue(food.getFoodLevel() == 20, "Hunger is purchased first");
+                near(h, p.getHealth(), max - 3, "Remaining budget buys HP");
+                near(h, food.getSaturationLevel(), 5, "One saturation per point");
+                p.setHealth(max + 5);
+                near(h, p.getHealth(), max, "Direct healing respects max HP");
+                near(h, food.getSaturationLevel(), 2, "No charge above max HP");
+                p.heal(4);
+                near(h, food.getSaturationLevel(), 2, "No charge for zero gain");
+                p.setHealth(max - 4);
+                p.heal(4);
+                near(h, p.getHealth(), max - 2, "Healing limited to reserve");
+                net.minecraft.world.effect.MobEffects.REGENERATION.applyEffectTick(p, 0);
+                near(h, food.getSaturationLevel(), 1, "Regeneration supplies saturation");
+                near(h, p.getHealth(), max - 2, "Regeneration does not also heal");
+                for (int dose = 0; dose < 2; dose++)
+                    net.minecraft.world.effect.MobEffects.HEAL.applyInstantenousEffect(null, null, p, 0, 1);
+                near(h, p.getHealth(), max - 2, "Instant Health must not immediately heal");
+                near(h, food.getSaturationLevel(), 1, "Instant Health must not immediately fill reserves");
+                f.after(25, () -> {
+                    near(h, p.getHealth(), max - 2, "No early vanilla recovery");
+                    near(h, food.getSaturationLevel(), 1.8, "Stacked doses share ten pulses");
+                });
+                f.after(85, () -> {
+                    near(h, p.getHealth(), max - 1, "One ordinary point after 80 ticks");
+                    near(h, food.getSaturationLevel(), 3.2, "Four pulses minus one recovery point");
+                    f.succeed();
+                });
+            });
+        }
+    }
+
     private static final class Fixture {
         final GameTestHelper helper;
         final ServerPlayer player;

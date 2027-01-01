@@ -175,6 +175,13 @@ def immutableProvider = { File artifact, String directory, String identity ->
     [sha: sha, directory: new File(root, sha)]
 }
 def beveragePinned = immutableProvider(beverageInput, '.gradle/beverage-provider', 'thirst-was-taken-water-collection-and-purification')
+def recoveryProbe = providers.gradleProperty('withRecoveryFixture').map { value ->
+    if (!(value in ['true', 'false'])) throw new GradleException('Expected Boolean withRecoveryFixture')
+    value == 'true'
+}.getOrElse(false)
+def recoveryProviders = recoveryProbe ? ['deaths-door-injuries-and-treatment':'1.0.0', 'hud-notification-library':'1.0.1'].collectEntries { name, version ->
+    [(name): immutableProvider(new File(stagedProviders, "${name}-${version}.jar"), ".gradle/recovery-provider/${name}", name)]
+} : [:]
 def beverageHash = beveragePinned.sha
 def beverageDirectory = beveragePinned.directory
 def beverageDependency = "goodcontent.beverage.local:thirst-was-taken-water-collection-and-purification:${beverageHash}"
@@ -196,6 +203,12 @@ def spicyDirectory = spicyPinned.directory
 def spicyDependency = "goodcontent.spice.local:farmers-delight-and-dynamic-trees-spices-sauces-and-seasoning:${spicyHash}"
 
 repositories {
+    recoveryProviders.each { name, provider ->
+        exclusiveContent {
+            forRepository { flatDir { dirs provider.directory } }
+            filter { includeVersion('goodcontent.recovery.local', name, provider.sha) }
+        }
+    }
     exclusiveContent {
         forRepository { flatDir { dirs beverageDirectory } }
         // Only the raw snapshot is exclusive; ForgeGradle supplies mapped versions.
@@ -228,6 +241,7 @@ dependencies {
     thermalFixtureRuntimeOnly fg.deobf('curse.maven:diet-443570:4813904')
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
     annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+    annotationProcessor 'io.github.llamalad7:mixinextras-common:0.5.0'
     compileOnly 'io.github.llamalad7:mixinextras-common:0.5.0' // Forge supplies the runtime injector; no bundled copy.
 
     // Production core compiles without either provider implementation; fixture/test
@@ -256,6 +270,9 @@ dependencies {
     nativeFixtureCompileOnly fg.deobf('curse.maven:curios-api-309927:6418456')
     nativeFixtureCompileOnly fg.deobf('curse.maven:thirst-was-taken-679270:6660408')
     nativeFixtureCompileOnly fg.deobf('curse.maven:diet-443570:4813904')
+    recoveryProviders.each { name, provider ->
+        nativeFixtureRuntimeOnly fg.deobf("goodcontent.recovery.local:${name}:${provider.sha}")
+    }
     nativeFixtureRuntimeOnly fg.deobf('curse.maven:diet-443570:4813904')
     nativeFixtureRuntimeOnly fg.deobf('com.simibubi.create:create-1.20.1:6.0.8-291:slim')
     nativeFixtureRuntimeOnly fg.deobf('net.createmod.ponder:Ponder-Forge-1.20.1:1.0.92')
@@ -272,6 +289,9 @@ dependencies {
     nativeFixtureRuntimeOnly fg.deobf('curse.maven:farmers-respite-551453:5543547')
     nativeFixtureRuntimeOnly fg.deobf('curse.maven:brewin-and-chewin-637808:6237884')
 
+    // Only the stable HealthGate API is referenced; no linked or bundled Death's Door implementation.
+    compileOnly files(new File(stagedProviders ?: '../deaths-door-injuries-and-treatment/build/libs',
+            'deaths-door-injuries-and-treatment-1.0.0.jar'))
     compileOnly fg.deobf('curse.maven:diet-443570:4813904')
     compileOnly fg.deobf('curse.maven:brewin-and-chewin-637808:6237884')
     compileOnly fg.deobf('curse.maven:thirst-was-taken-679270:6660408')
@@ -379,6 +399,7 @@ tasks.register('prepareThermalProbe', Copy) {
 tasks.register('prepareNativeBeverages', Copy) {
     from('src/nativeFixture/resources/gameteststructures') { into 'gameteststructures' }
     from 'src/nativeFixture/server.properties'
+    from 'src/thermalFixture/eula.txt'
     into nativeRunDirectory
 }
 tasks.matching { it.name.startsWith('prepareRunGameTestServer') }.configureEach {
@@ -399,7 +420,7 @@ tasks.register('verifyNativeBeverages') {
     dependsOn tasks.named('runGameTestServer')
     doLast {
         exec {
-            commandLine 'python3', '-B', 'scripts/audit_native_diagnostics.py', '22',
+            commandLine 'python3', '-B', 'scripts/audit_native_diagnostics.py', (recoveryProbe ? '23' : '22'),
                     new File(nativeRunDirectory, 'logs/latest.log').absolutePath,
                     new File(nativeRunDirectory, 'logs/debug.log').absolutePath
         }
