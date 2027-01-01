@@ -76,5 +76,6 @@ side="BOTH"
 modId="deaths_door"
 mandatory=false
 versionRange="[1.0.0,)"
-ordering="AFTER"
+# Static HealthGate registration needs no constructor order. AFTER cycles through the HUD.
+ordering="NONE"
 side="BOTH"
